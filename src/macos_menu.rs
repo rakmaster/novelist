@@ -16,6 +16,7 @@ pub enum MenuAction {
     Import,
     ExportMarkdown,
     ExportText,
+    ExportAudio,
     Quit,
     Undo,
     Find,
@@ -37,6 +38,7 @@ impl MenuAction {
             "import" => Self::Import,
             "export_md" => Self::ExportMarkdown,
             "export_txt" => Self::ExportText,
+            "export_audio" => Self::ExportAudio,
             "quit" => Self::Quit,
             "undo" => Self::Undo,
             "find" => Self::Find,
@@ -109,6 +111,7 @@ impl NativeMenu {
             &sep(),
             &item("export_md", "Export Markdown…", None),
             &item("export_txt", "Export plain text…", None),
+            &item("export_audio", "Audio script…", None),
         ]);
 
         let edit_menu = Submenu::new("Edit", true);
