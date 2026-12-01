@@ -1418,12 +1418,41 @@ impl App {
                 );
                 let is_sel = sel == Some(row.id);
                 let visuals = ui.visuals();
-                if is_sel {
+                // The row being dragged stays in place, faded, so you can see
+                // where it came from.
+                let moving = dragged == Some(row.id);
+                if moving {
+                    ui.painter().rect_stroke(
+                        rect.shrink(1.0),
+                        3.0,
+                        Stroke::new(1.0, visuals.weak_text_color().gamma_multiply(0.6)),
+                        egui::StrokeKind::Inside,
+                    );
+                } else if is_sel {
                     ui.painter().rect_filled(rect, 3.0, visuals.selection.bg_fill);
-                } else if resp.hovered() {
+                } else if resp.hovered() && dragged.is_none() {
                     ui.painter().rect_filled(rect, 3.0, visuals.widgets.hovered.weak_bg_fill);
                 }
-                let text_color = if is_sel { visuals.selection.stroke.color } else { visuals.text_color() };
+                // Grip on the right edge of the hovered row: the usual sign
+                // that a row can be picked up and moved.
+                if resp.hovered() && dragged.is_none() {
+                    let grip = egui::Rect::from_center_size(egui::pos2(rect.right() - 12.0, rect.center().y), vec2(14.0, 20.0));
+                    let over = ui.ctx().pointer_hover_pos().is_some_and(|p| grip.contains(p));
+                    let c = if over { visuals.text_color() } else { visuals.weak_text_color() };
+                    for dx in [-2.5, 2.5] {
+                        for dy in [-5.0, 0.0, 5.0] {
+                            ui.painter().circle_filled(grip.center() + vec2(dx, dy), 1.4, c);
+                        }
+                    }
+                    ui.ctx().set_cursor_icon(if over { egui::CursorIcon::Grab } else { egui::CursorIcon::Default });
+                }
+                let text_color = if moving {
+                    visuals.weak_text_color()
+                } else if is_sel {
+                    visuals.selection.stroke.color
+                } else {
+                    visuals.text_color()
+                };
                 let weak = visuals.weak_text_color();
                 let x0 = rect.left() + 4.0 + row.depth as f32 * 16.0;
                 let arrow = egui::Rect::from_min_size(egui::pos2(x0, rect.top()), vec2(16.0, rect.height()));
@@ -1490,15 +1519,21 @@ impl App {
                         } else {
                             DropPos::Inside
                         };
-                        let stroke = Stroke::new(2.0, Color32::from_rgb(60, 140, 255));
+                        let accent = ui.visuals().selection.stroke.color;
+                        let stroke = Stroke::new(2.0, accent);
+                        // The insertion line starts at this row's indent, so
+                        // it shows the level the section will land at.
+                        let x0 = rect.left() + 4.0 + row.depth as f32 * 16.0;
+                        let line = |y: f32| {
+                            ui.painter().circle_stroke(egui::pos2(x0 + 3.0, y), 3.0, stroke);
+                            ui.painter().hline(x0 + 6.0..=rect.right(), y, stroke);
+                        };
                         match drop {
-                            DropPos::Before => {
-                                ui.painter().hline(rect.x_range(), rect.top(), stroke);
-                            }
-                            DropPos::After => {
-                                ui.painter().hline(rect.x_range(), rect.bottom(), stroke);
-                            }
+                            _ if src == row.id => {}
+                            DropPos::Before => line(rect.top()),
+                            DropPos::After => line(rect.bottom()),
                             DropPos::Inside => {
+                                ui.painter().rect_filled(rect, 3.0, accent.gamma_multiply(0.12));
                                 ui.painter().rect_stroke(rect, 3.0, stroke, egui::StrokeKind::Inside);
                             }
                         }
@@ -1557,6 +1592,21 @@ impl App {
                 });
             }
         });
+        // A copy of the dragged row follows the pointer.
+        if let (Some(src), Some(pos)) = (dragged, ui.ctx().pointer_hover_pos()) {
+            if let Some(row) = rows.iter().find(|r| r.id == src) {
+                let title = if row.title.trim().is_empty() { "(untitled)" } else { row.title.as_str() };
+                egui::Area::new(ui.scope_id().with("outline_drag_ghost"))
+                    .order(egui::Order::Tooltip)
+                    .fixed_pos(pos + vec2(12.0, 6.0))
+                    .interactable(false)
+                    .show(ui.ctx(), |ui| {
+                        egui::Frame::popup(ui.style()).inner_margin(egui::Margin::symmetric(10, 4)).show(ui, |ui| {
+                            ui.label(egui::RichText::new(title).size(14.0));
+                        });
+                    });
+            }
+        }
         if released && dragged.is_some() {
             egui::DragAndDrop::clear_payload(ui.ctx());
         }
