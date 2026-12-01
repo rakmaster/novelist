@@ -4,16 +4,20 @@ A desktop novel-writing app built in Rust with [egui](https://github.com/emilk/e
 
 ## Features
 
-- **Outline editor** — sections arranged in a tree with drag-and-drop rearrangement, collapse/expand, and chapter numbering.
-- **Manuscript & section views** — write one section at a time or the whole manuscript continuously.
+- **Edit and Format tabs** — Edit is where you write, one section at a time. Format shows the book the way readers will see it.
+- **Icon rail** — on the left of the Edit tab: Text, Characters, Background and Audio setup. Each icon's name appears after the pointer rests on it for three seconds.
+- **Outline editor** — sections arranged in a tree with drag-and-drop rearrangement, collapse/expand, and chapter numbering, all in one sans-serif font.
+- **Front matter** — Cover, Title page and Copyright are pinned above the outline in every book. They can't be moved or deleted, and their words aren't counted. Cover takes a JPG or PNG (chosen or dropped). Title page holds title, subtitle, author and publisher. Copyright offers All rights reserved, Creative Commons, Public domain or custom text, and fills in the year, author, ISBN and edition.
+- **Format tab** — a page-by-page preview of the ebook on a phone, e-reader or tablet at small, medium or large text, with a collapsible column of page thumbnails. The cover, title page and copyright each get their own screen, every part and chapter starts on a new screen, and lone first or last lines are avoided. A Book style panel sets the body font, chapter heading (number and title, title only, number only), heading alignment, scene-break symbol, first-paragraph style and justification; these are saved with the book for EPUB export. Double-click a page to edit it.
+- **Word and page counts** — the status bar shows your words and an estimated page count (250 words a page), both excluding the front matter. The Format toolbar shows how many screens the book fills on the chosen device.
 - **Characters & Background** — side views for character sheets (with portraits) and world entries, each searchable from the manuscript via mentions.
 - **Spellcheck** — offline dictionary with character/world names automatically recognized, right-click suggestions, ignore-for-session, add-to-dictionary, and smart handling of possessives (`Ragman's`, `Ragmans'`).
 - **Find & Replace** — book-wide search with match highlighting and section jumping.
 - **Import & Export** — import Markdown or plain text into an outline; export the book back to Markdown or plain text.
-- **Audio Setup** — a fourth tab beside Editor, Characters and Background for the narrator voice, narration mode (one narrator performing everyone via audio tags, or a full cast), stability (Creative / Natural / Robust) and the cast. Every character gets a card with name, description, voice direction and a searchable voice picker with ▶ sample playback; add new characters from the same page. The connection status, an **Audio service…** button and **? Help** sit at the top. Help is a live checklist of the whole workflow (connect, narration, voices, review, optional export, generate) that shows each step's progress and has a button to jump to it.
+- **Audio setup** — the microphone icon in the rail, with two pages: **Setup** and **Review and generate**. Setup holds the narrator voice, narration mode (one narrator performing everyone via audio tags, or a full cast), stability (Creative / Natural / Robust) and the cast. Every character gets a card with name, description, voice direction and a searchable voice picker with ▶ sample playback; add new characters from the same page. The connection status, an **Audio service…** button and **? Help** sit at the top. Help is a live checklist of the whole workflow (connect, narration, voices, review, optional export, generate) that shows each step's progress and has a button to jump to it.
 - **Audio service (Settings)** — choose ElevenLabs, get and save a restricted API key (kept in your config folder, not the book file, or read from `ELEVENLABS_API_KEY`), and check it. The built-in guide lists the only permissions Novelist needs.
-- **Audio view** — a third editor tab beside Section and Manuscript that shows each section as it will be spoken. Dialogue is attributed automatically (speech verbs, action beats, then back-and-forth); guesses are highlighted with a one-click ✔ Confirm, Next/Previous steps through them book-wide, and a dropdown fixes any line's speaker. **Generate audio** sends a section (or **Generate all…**) to ElevenLabs Text to Dialogue after showing the character/credit cost, saves one MP3 per section in a `<book> audio` folder beside the book, plays it in the app, and marks it out of date when the text, speakers, voices or stability change. Export still writes a review script plus the raw request files.
-- **Settings** — font size, manuscript layout (double-spaced, first-line indent), theme, synopsis display, and the audio service.
+- **Review and generate** — shows each section as it will be spoken. Dialogue is attributed automatically (speech verbs, action beats, then back-and-forth); guesses are highlighted with a one-click ✔ Confirm, Next/Previous steps through them book-wide, and a dropdown fixes any line's speaker. **Generate audio** sends a section (or **Generate all…**) to ElevenLabs Text to Dialogue after showing the character/credit cost, saves one MP3 per section in a `<book> audio` folder beside the book, plays it in the app, and marks it out of date when the text, speakers, voices or stability change. Export still writes a review script plus the raw request files.
+- **Settings** — editor font size, manuscript layout (double-spaced, first-line indent), theme, and the audio service.
 - **Native macOS menus** — File, Edit, and Settings… (⌘,) live in the Apple menu bar; in-window menus on other platforms.
 
 ## Build & Run
@@ -48,12 +52,14 @@ src/
   audio.rs       dialogue attribution and ElevenLabs audio-script export
   elevenlabs.rs  API key storage, voice list, sample playback, audio generation
   editor.rs      manuscript editor widget and formatting commands
-  model.rs       book/document data model
+  model.rs       book/document data model, front matter and book style
+  pages.rs       ebook pagination and page drawing for the Format tab
+  icons.rs       line icons for the rail and outline, drawn with the painter
   format.rs      markdown/inline format parsing and serialization
   import.rs      markdown/plain-text outline import
   search.rs      find/replace and mention detection
   spell.rs       dictionary spellcheck, possessive handling
-  portrait.rs    character portrait loading/scaling
+  portrait.rs    portrait and cover image loading/scaling
   macos_menu.rs  native macOS menu bar (muda, macOS only)
   recents.rs     recently opened books for the launcher
   templates.rs   starter document templates

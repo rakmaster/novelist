@@ -2,9 +2,14 @@ use crate::audio;
 use crate::elevenlabs::{self, Event, KeySource, Voice};
 use crate::editor::{self, Env, FormatCmd, SpellAction};
 use crate::format;
+use crate::icons::{self, Icon};
+use crate::pages;
 #[cfg(target_os = "macos")]
 use crate::macos_menu::{MenuAction, NativeMenu};
-use crate::model::{Book, DropPos, NodeId, NodeKind, Speaker, Stability, VoiceMode};
+use crate::model::{
+    BodyFont, Book, ChapterHeading, CopyrightTemplate, DropPos, FirstLine, HeadingAlign, NodeId, NodeKind, SceneBreak,
+    Speaker, Stability, VoiceMode,
+};
 use crate::search::{self, Match, Query};
 use crate::spell::SpellChecker;
 use eframe::egui::{self, Align, Align2, Color32, FontFamily, FontId, Key, Sense, Stroke, vec2};
@@ -41,11 +46,38 @@ fn load_splash_texture(ctx: &egui::Context) -> Option<egui::TextureHandle> {
     Some(ctx.load_texture("splash", color_image, egui::TextureOptions::LINEAR))
 }
 
+/// The two main tabs: writing the text, and seeing it as a finished book.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum View {
-    Chapter,
-    Manuscript,
-    Audio,
+enum Tab {
+    Edit,
+    Format,
+}
+
+/// The permanent front-matter pages pinned above the outline.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Front {
+    Cover,
+    TitlePage,
+    Copyright,
+}
+
+impl Front {
+    const ALL: [Front; 3] = [Front::Cover, Front::TitlePage, Front::Copyright];
+
+    fn label(self) -> &'static str {
+        match self {
+            Front::Cover => "Cover",
+            Front::TitlePage => "Title page",
+            Front::Copyright => "Copyright",
+        }
+    }
+}
+
+/// The two halves of the Audio rail item.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AudioPage {
+    Setup,
+    Review,
 }
 
 /// A section being generated.
@@ -74,6 +106,12 @@ enum GenState {
     Current(PathBuf),
     /// Audio exists but the text, voices or settings changed since.
     Stale(PathBuf, Option<String>),
+}
+
+/// The panel colour pulled `t` of the way toward the text colour: a slightly
+/// darker shade in light mode and a lighter one in dark mode.
+fn shade(v: &egui::Visuals, t: f32) -> Color32 {
+    v.panel_fill.lerp_to_gamma(v.text_color(), t)
 }
 
 fn fmt_thousands(n: usize) -> String {
@@ -107,13 +145,30 @@ enum Connection {
     Failed(String),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+/// The icon rail on the left of the Edit tab.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Side {
-    Editor,
+    Text,
     Characters,
     World,
-    AudioSetup,
+    Audio,
 }
+
+impl Side {
+    const ALL: [Side; 4] = [Side::Text, Side::Characters, Side::World, Side::Audio];
+
+    fn label(self) -> &'static str {
+        match self {
+            Side::Text => "Text",
+            Side::Characters => "Characters",
+            Side::World => "Background",
+            Side::Audio => "Audio setup",
+        }
+    }
+}
+
+/// How long the pointer rests on a rail icon before its name appears.
+const RAIL_TOOLTIP_SECS: f64 = 3.0;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ImportMode {
@@ -143,6 +198,7 @@ enum OutlineAction {
     SetKind(NodeId, NodeKind),
     Delete(NodeId),
     Drop(NodeId, NodeId, DropPos),
+    Front(Front),
 }
 
 struct Row {
@@ -173,10 +229,26 @@ pub struct App {
     path: Option<PathBuf>,
     dirty: bool,
     selected: Option<NodeId>,
-    view: View,
+    /// A front-matter page chosen in the outline; shown instead of `selected`.
+    front: Option<Front>,
+    tab: Tab,
+    audio_page: AudioPage,
+    /// Rail icon under the pointer and when the pointer arrived.
+    rail_hover: Option<(Side, f64)>,
+    format_device: pages::Device,
+    format_text: pages::TextSize,
+    format_cache: Option<(u64, Arc<pages::Layout>)>,
+    format_thumbs: bool,
+    /// Page to scroll the Format view to.
+    format_jump: Option<usize>,
+    /// First page visible in the Format view.
+    format_page: usize,
+    /// Thumbnails visible last frame, and the page they last followed.
+    thumb_range: std::ops::Range<usize>,
+    thumb_followed: usize,
+    cover_tex: Option<(u64, egui::TextureHandle)>,
     font_size: f32,
     manuscript_format: bool,
-    show_synopsis_in_manuscript: bool,
     spell: SpellChecker,
     spell_on: bool,
     spell_open: bool,
@@ -260,10 +332,21 @@ impl App {
             path: None,
             dirty: false,
             selected,
-            view: View::Chapter,
+            front: None,
+            tab: Tab::Edit,
+            audio_page: AudioPage::Setup,
+            rail_hover: None,
+            format_device: pages::Device::default(),
+            format_text: pages::TextSize::default(),
+            format_cache: None,
+            format_thumbs: true,
+            format_jump: None,
+            format_page: 0,
+            thumb_range: 0..0,
+            thumb_followed: 0,
+            cover_tex: None,
             font_size: 20.0,
             manuscript_format: true,
-            show_synopsis_in_manuscript: false,
             spell_on: true,
             spell_open: false,
             spell_suggestions: None,
@@ -296,7 +379,7 @@ impl App {
             playing: None,
             new_char_name: String::new(),
             audio_setup_jump: None,
-            side: Side::Editor,
+            side: Side::Text,
             selected_char: None,
             selected_world: None,
             spell_terms: Vec::new(),
@@ -341,6 +424,10 @@ impl App {
         self.fmt_focus = None;
         self.launcher = false;
         self.launcher_error.clear();
+        self.front = None;
+        self.format_cache = None;
+        self.format_page = 0;
+        self.cover_tex = None;
     }
 
     fn save(&mut self, force_dialog: bool) -> bool {
@@ -470,7 +557,9 @@ impl App {
 
     fn apply(&mut self, a: OutlineAction) {
         match a {
+            OutlineAction::Front(f) => self.front = Some(f),
             OutlineAction::Select(id) => {
+                self.front = None;
                 self.selected = Some(id);
                 self.scroll_request = Some(id);
             }
@@ -537,8 +626,21 @@ impl App {
 
     // ---------- find / replace ----------
 
+    /// Show the text editor in the Edit tab.
+    fn show_text(&mut self) {
+        self.tab = Tab::Edit;
+        self.side = Side::Text;
+        self.front = None;
+    }
+
+    fn go_audio(&mut self, page: AudioPage) {
+        self.tab = Tab::Edit;
+        self.side = Side::Audio;
+        self.audio_page = page;
+    }
+
     fn goto_match(&mut self, m: &Match) {
-        self.side = Side::Editor;
+        self.show_text();
         self.selected = Some(m.node);
         self.scroll_request = Some(m.node);
         self.goto = Some((m.node, m.range.start));
@@ -977,7 +1079,7 @@ impl App {
             self.find.current = 0;
             self.find.open = true;
             self.find.focus = true;
-            self.side = Side::Editor;
+            self.show_text();
         }
         if delete {
             self.snapshot();
@@ -1198,7 +1300,7 @@ impl App {
             self.find.current = 0;
             self.find.open = true;
             self.find.focus = true;
-            self.side = Side::Editor;
+            self.show_text();
         }
         if delete {
             self.snapshot();
@@ -1245,9 +1347,12 @@ impl App {
         out
     }
 
-    fn outline_ui(&self, ui: &mut egui::Ui) -> Vec<OutlineAction> {
+    /// The section tree. With `pinned`, the permanent front-matter pages sit
+    /// above it; they can be chosen but not moved, dropped onto or deleted.
+    fn outline_ui(&self, ui: &mut egui::Ui, pinned: bool) -> Vec<OutlineAction> {
         let mut acts = Vec::new();
-        let sel = self.selected;
+        let front = if pinned { self.front } else { None };
+        let sel = if front.is_some() { None } else { self.selected };
         ui.horizontal(|ui| {
             if ui.button("+ Section").on_hover_text("Add top-level section").clicked() {
                 acts.push(OutlineAction::AddRoot);
@@ -1273,6 +1378,39 @@ impl App {
         let released = ui.input(|i| i.pointer.any_released());
         let rows = self.visible_rows();
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            if pinned {
+                for f in Front::ALL {
+                    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::click());
+                    let v = ui.visuals();
+                    let on = front == Some(f);
+                    if on {
+                        ui.painter().rect_filled(rect, 3.0, v.selection.bg_fill);
+                    } else if resp.hovered() {
+                        ui.painter().rect_filled(rect, 3.0, v.widgets.hovered.weak_bg_fill);
+                    }
+                    let color = if on { v.selection.stroke.color } else { v.text_color() };
+                    let icon = match f {
+                        Front::Cover => Icon::Cover,
+                        Front::TitlePage => Icon::TitlePage,
+                        Front::Copyright => Icon::Copyright,
+                    };
+                    let icon_rect = egui::Rect::from_center_size(egui::pos2(rect.left() + 13.0, rect.center().y), vec2(15.0, 15.0));
+                    icons::paint(ui.painter(), icon_rect, icon, if on { color } else { v.weak_text_color() });
+                    ui.painter().text(
+                        egui::pos2(rect.left() + 26.0, rect.center().y),
+                        Align2::LEFT_CENTER,
+                        f.label(),
+                        FontId::proportional(14.5),
+                        color,
+                    );
+                    if resp.clicked() {
+                        acts.push(OutlineAction::Front(f));
+                    }
+                    resp.on_hover_text("Part of every book. It can't be moved or deleted, and its words aren't counted.");
+                }
+                ui.add_space(2.0);
+                ui.separator();
+            }
             for row in &rows {
                 let (rect, resp) = ui.allocate_exact_size(
                     vec2(ui.available_width(), 26.0),
@@ -1280,12 +1418,41 @@ impl App {
                 );
                 let is_sel = sel == Some(row.id);
                 let visuals = ui.visuals();
-                if is_sel {
+                // The row being dragged stays in place, faded, so you can see
+                // where it came from.
+                let moving = dragged == Some(row.id);
+                if moving {
+                    ui.painter().rect_stroke(
+                        rect.shrink(1.0),
+                        3.0,
+                        Stroke::new(1.0, visuals.weak_text_color().gamma_multiply(0.6)),
+                        egui::StrokeKind::Inside,
+                    );
+                } else if is_sel {
                     ui.painter().rect_filled(rect, 3.0, visuals.selection.bg_fill);
-                } else if resp.hovered() {
+                } else if resp.hovered() && dragged.is_none() {
                     ui.painter().rect_filled(rect, 3.0, visuals.widgets.hovered.weak_bg_fill);
                 }
-                let text_color = if is_sel { visuals.selection.stroke.color } else { visuals.text_color() };
+                // Grip on the right edge of the hovered row: the usual sign
+                // that a row can be picked up and moved.
+                if resp.hovered() && dragged.is_none() {
+                    let grip = egui::Rect::from_center_size(egui::pos2(rect.right() - 12.0, rect.center().y), vec2(14.0, 20.0));
+                    let over = ui.ctx().pointer_hover_pos().is_some_and(|p| grip.contains(p));
+                    let c = if over { visuals.text_color() } else { visuals.weak_text_color() };
+                    for dx in [-2.5, 2.5] {
+                        for dy in [-5.0, 0.0, 5.0] {
+                            ui.painter().circle_filled(grip.center() + vec2(dx, dy), 1.4, c);
+                        }
+                    }
+                    ui.ctx().set_cursor_icon(if over { egui::CursorIcon::Grab } else { egui::CursorIcon::Default });
+                }
+                let text_color = if moving {
+                    visuals.weak_text_color()
+                } else if is_sel {
+                    visuals.selection.stroke.color
+                } else {
+                    visuals.text_color()
+                };
                 let weak = visuals.weak_text_color();
                 let x0 = rect.left() + 4.0 + row.depth as f32 * 16.0;
                 let arrow = egui::Rect::from_min_size(egui::pos2(x0, rect.top()), vec2(16.0, rect.height()));
@@ -1312,17 +1479,19 @@ impl App {
                     )
                     .width()
                 };
-                let title_font = if row.kind == NodeKind::Part {
-                    FontId::new(15.0, FontFamily::Name(editor::SERIF_BOLD.into()))
+                // One sans-serif font throughout; parts stand out by colour
+                // and a little extra size rather than a different typeface.
+                let (title_font, title_color) = if row.kind == NodeKind::Part {
+                    (FontId::proportional(15.0), if is_sel { text_color } else { visuals.strong_text_color() })
                 } else {
-                    FontId::proportional(14.5)
+                    (FontId::proportional(14.5), text_color)
                 };
                 p.text(
                     egui::pos2(x0 + 22.0 + num_w, rect.center().y),
                     Align2::LEFT_CENTER,
                     title,
                     title_font,
-                    text_color,
+                    title_color,
                 );
 
                 if resp.clicked() {
@@ -1350,15 +1519,21 @@ impl App {
                         } else {
                             DropPos::Inside
                         };
-                        let stroke = Stroke::new(2.0, Color32::from_rgb(60, 140, 255));
+                        let accent = ui.visuals().selection.stroke.color;
+                        let stroke = Stroke::new(2.0, accent);
+                        // The insertion line starts at this row's indent, so
+                        // it shows the level the section will land at.
+                        let x0 = rect.left() + 4.0 + row.depth as f32 * 16.0;
+                        let line = |y: f32| {
+                            ui.painter().circle_stroke(egui::pos2(x0 + 3.0, y), 3.0, stroke);
+                            ui.painter().hline(x0 + 6.0..=rect.right(), y, stroke);
+                        };
                         match drop {
-                            DropPos::Before => {
-                                ui.painter().hline(rect.x_range(), rect.top(), stroke);
-                            }
-                            DropPos::After => {
-                                ui.painter().hline(rect.x_range(), rect.bottom(), stroke);
-                            }
+                            _ if src == row.id => {}
+                            DropPos::Before => line(rect.top()),
+                            DropPos::After => line(rect.bottom()),
                             DropPos::Inside => {
+                                ui.painter().rect_filled(rect, 3.0, accent.gamma_multiply(0.12));
                                 ui.painter().rect_stroke(rect, 3.0, stroke, egui::StrokeKind::Inside);
                             }
                         }
@@ -1417,6 +1592,21 @@ impl App {
                 });
             }
         });
+        // A copy of the dragged row follows the pointer.
+        if let (Some(src), Some(pos)) = (dragged, ui.ctx().pointer_hover_pos()) {
+            if let Some(row) = rows.iter().find(|r| r.id == src) {
+                let title = if row.title.trim().is_empty() { "(untitled)" } else { row.title.as_str() };
+                egui::Area::new(ui.scope_id().with("outline_drag_ghost"))
+                    .order(egui::Order::Tooltip)
+                    .fixed_pos(pos + vec2(12.0, 6.0))
+                    .interactable(false)
+                    .show(ui.ctx(), |ui| {
+                        egui::Frame::popup(ui.style()).inner_margin(egui::Margin::symmetric(10, 4)).show(ui, |ui| {
+                            ui.label(egui::RichText::new(title).size(14.0));
+                        });
+                    });
+            }
+        }
         if released && dragged.is_some() {
             egui::DragAndDrop::clear_payload(ui.ctx());
         }
@@ -1432,10 +1622,8 @@ impl App {
             spell_on,
             find,
             selected,
-            view,
             font_size,
             manuscript_format,
-            show_synopsis_in_manuscript,
             scroll_request,
             goto,
             last_focus,
@@ -1444,18 +1632,10 @@ impl App {
             ..
         } = self;
 
-        let ids: Vec<(NodeId, usize, String)> = match view {
-            View::Manuscript => book.flatten(),
-            View::Audio => Vec::new(),
-            View::Chapter => match selected {
-                Some(s) if book.find(*s).is_some() => vec![(*s, 0, String::new())],
-                _ => Vec::new(),
-            },
-        };
-        if ids.is_empty() {
+        let Some(id) = selected.filter(|s| book.find(*s).is_some()) else {
             ui.centered_and_justified(|ui| ui.weak("Add a section in the outline to start writing."));
             return;
-        }
+        };
 
         let current = if find.open {
             matches.get(find.current).map(|m| (m.node, m.range.clone()))
@@ -1475,7 +1655,6 @@ impl App {
             manuscript: *manuscript_format,
             last_focus,
         };
-        let single = *view == View::Chapter;
         let chapter_nums = book.chapter_numbers();
         let mut new_selected = None;
         let serif_bold = FontFamily::Name(editor::SERIF_BOLD.into());
@@ -1483,17 +1662,13 @@ impl App {
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             ui.vertical_centered(|ui| {
                 ui.set_max_width(ui.available_width().min(780.0));
-                for (id, depth, number) in &ids {
-                    let id = *id;
-                    let Some(node) = book.find_mut(id) else { continue };
+                {
+                    let Some(node) = book.find_mut(id) else { return };
                     let top = ui.cursor().top();
                     let kind = node.kind();
-                    if !single {
-                        ui.add_space(14.0);
-                    }
                     ui.horizontal(|ui| {
                         let label = match kind {
-                            NodeKind::Chapter => format!("Chapter {}", chapter_nums.get(&id).unwrap_or(number)),
+                            NodeKind::Chapter => format!("Chapter {}", chapter_nums.get(&id).map_or("", String::as_str)),
                             NodeKind::Part => "Part divider".to_string(),
                             NodeKind::Matter => "Front/back matter".to_string(),
                         };
@@ -1512,7 +1687,7 @@ impl App {
                             }
                         });
                     });
-                    let size = (env.font_size * (1.9 - 0.2 * *depth as f32)).max(env.font_size * 1.2);
+                    let size = env.font_size * 1.9;
                     let t = ui.add(
                         egui::TextEdit::singleline(&mut node.title)
                             .id(egui::Id::unique(("title", id)))
@@ -1527,7 +1702,7 @@ impl App {
                     }
                     *dirty |= t.changed();
 
-                    if single || *show_synopsis_in_manuscript {
+                    {
                         ui.label(egui::RichText::new("Synopsis").weak().small());
                         let s = ui.add(
                             egui::TextEdit::multiline(&mut node.synopsis)
@@ -1560,16 +1735,12 @@ impl App {
                                 "This part contains text. Move it into a chapter, or change the type.",
                             );
                         }
-                        let rows = if single { 24 } else { 6 };
+                        let rows = 24;
                         let before = env.last_focus.is_some_and(|f| f == id);
                         *dirty |= editor::body_editor(ui, node, &mut env, rows, fmt_focus);
                         if !before && env.last_focus.is_some_and(|f| f == id) {
                             new_selected = Some(id);
                         }
-                    }
-                    if !single {
-                        ui.add_space(10.0);
-                        ui.separator();
                     }
                 }
             });
@@ -1588,6 +1759,690 @@ impl App {
         }
         if let Some(s) = new_selected {
             *selected = Some(s);
+        }
+    }
+
+    // ---------- window layout ----------
+
+    /// The Edit and Format tabs, drawn as real tabs: the chosen one joins the
+    /// content below it.
+    fn tab_strip(&mut self, ui: &mut egui::Ui) {
+        let v = ui.visuals().clone();
+        let line = Stroke::new(1.0, v.widgets.noninteractive.bg_stroke.color);
+        let mut chosen = None;
+        let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::hover());
+        let mut x = row.left();
+        for (tab, label) in [(Tab::Edit, "Edit"), (Tab::Format, "Format")] {
+            let on = self.tab == tab;
+            let galley = ui.painter().layout_no_wrap(
+                label.to_string(),
+                FontId::proportional(13.0),
+                if on { v.strong_text_color() } else { v.weak_text_color() },
+            );
+            let rect = egui::Rect::from_min_size(egui::pos2(x, row.top()), vec2(galley.size().x + 40.0, row.height()));
+            let resp = ui.interact(rect, ui.scope_id().with(("tab", label)), Sense::click());
+            let radius = egui::CornerRadius { nw: 7, ne: 7, sw: 0, se: 0 };
+            if on {
+                ui.painter().rect_filled(rect, radius, v.panel_fill);
+                ui.painter().rect_stroke(rect, radius, line, egui::StrokeKind::Inside);
+                // Open the bottom edge so the tab runs into the page below.
+                let gap = egui::Rect::from_min_max(
+                    egui::pos2(rect.left() + 1.0, rect.bottom() - 1.5),
+                    egui::pos2(rect.right() - 1.0, rect.bottom() + 0.5),
+                );
+                ui.painter().rect_filled(gap, 0.0, v.panel_fill);
+            } else if resp.hovered() {
+                ui.painter().rect_filled(rect.shrink2(vec2(2.0, 3.0)), 5.0, v.widgets.hovered.weak_bg_fill);
+            }
+            ui.painter().galley(rect.center() - galley.size() / 2.0, galley, v.text_color());
+            if resp.clicked() {
+                chosen = Some(tab);
+            }
+            resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Tab, true, on, label));
+            if on {
+                ui.painter().hline(row.left() - 10.0..=rect.left(), row.bottom() - 0.5, line);
+                ui.painter().hline(rect.right()..=row.right() + 10.0, row.bottom() - 0.5, line);
+            }
+            x = rect.right() + 2.0;
+        }
+        if let Some(t) = chosen {
+            self.tab = t;
+        }
+    }
+
+    fn status_bar(&self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            let words = self.book.total_word_count();
+            ui.label(format!("{} words", fmt_thousands(words)))
+                .on_hover_text("Words in your sections. The cover, title page and copyright page aren't counted.");
+            ui.label(format!("about {} pages", fmt_thousands(pages::estimated_pages(words))))
+                .on_hover_text(format!(
+                    "The usual estimate of {} words a page, so it doesn't change with screen size. \
+                     The cover, title page and copyright page aren't counted.",
+                    pages::WORDS_PER_PAGE
+                ));
+            if self.front.is_none() {
+                if let Some(n) = self.selected.and_then(|s| self.book.find(s)) {
+                    ui.separator();
+                    ui.label(format!("{} in section", fmt_thousands(n.word_count())));
+                }
+            }
+            ui.separator();
+            ui.weak(
+                self.path
+                    .as_ref()
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_else(|| "Unsaved".into()),
+            );
+            if !self.message.is_empty() {
+                ui.separator();
+                ui.weak(&self.message);
+            }
+        });
+    }
+
+    /// Icons for Text, Characters, Background and Audio setup. Each name
+    /// appears after the pointer has rested on it for a few seconds.
+    fn rail_ui(&mut self, ui: &mut egui::Ui) {
+        let now = ui.input(|i| i.time);
+        let mut hovered = None;
+        ui.vertical_centered(|ui| {
+            ui.spacing_mut().item_spacing.y = 6.0;
+            for side in Side::ALL {
+                let (rect, resp) = ui.allocate_exact_size(vec2(34.0, 34.0), Sense::click());
+                let v = ui.visuals();
+                let on = self.side == side;
+                let accent = v.selection.stroke.color;
+                if on {
+                    ui.painter().rect_filled(rect, 7.0, accent.gamma_multiply(0.15));
+                } else if resp.hovered() {
+                    ui.painter().rect_filled(rect, 7.0, v.widgets.hovered.weak_bg_fill);
+                }
+                let color = if on { accent } else { v.text_color() };
+                let icon = match side {
+                    Side::Text => Icon::Text,
+                    Side::Characters => Icon::Characters,
+                    Side::World => Icon::Background,
+                    Side::Audio => Icon::Audio,
+                };
+                icons::paint(ui.painter(), rect.shrink(8.0), icon, color);
+                resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, side.label()));
+                if resp.clicked() {
+                    self.side = side;
+                }
+                if resp.hovered() {
+                    hovered = Some(side);
+                    match self.rail_hover {
+                        Some((s, since)) if s == side => {
+                            let waited = now - since;
+                            if waited >= RAIL_TOOLTIP_SECS {
+                                resp.show_tooltip_text(side.label());
+                            } else {
+                                ui.ctx().request_repaint_after_secs((RAIL_TOOLTIP_SECS - waited) as f32);
+                            }
+                        }
+                        _ => {
+                            self.rail_hover = Some((side, now));
+                            ui.ctx().request_repaint_after_secs(RAIL_TOOLTIP_SECS as f32);
+                        }
+                    }
+                }
+            }
+        });
+        if hovered.is_none() {
+            self.rail_hover = None;
+        }
+    }
+
+    fn format_bar(ui: &mut egui::Ui) -> Option<FormatCmd> {
+        let mut fmt = None;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            ui.add_space(2.0);
+            for (label, cmd, hover) in [
+                (egui::RichText::new("B").strong(), FormatCmd::Bold, "Bold (Cmd/Ctrl+B)"),
+                (egui::RichText::new("I").italics(), FormatCmd::Italic, "Italic (Cmd/Ctrl+I)"),
+                (egui::RichText::new("U").underline(), FormatCmd::Underline, "Underline (Cmd/Ctrl+U)"),
+            ] {
+                if ui
+                    .add(egui::Button::new(label).min_size(vec2(30.0, 24.0)))
+                    .on_hover_text(hover)
+                    .clicked()
+                {
+                    fmt = Some(cmd);
+                }
+            }
+            ui.separator();
+            egui::ComboBox::from_id_salt("fmt_heading")
+                .selected_text("Heading")
+                .width(96.0)
+                .show_ui(ui, |ui| {
+                    for (label, cmd) in [
+                        ("Heading 1", FormatCmd::Heading(1)),
+                        ("Heading 2", FormatCmd::Heading(2)),
+                        ("Heading 3", FormatCmd::Heading(3)),
+                    ] {
+                        if ui.selectable_label(false, label).clicked() {
+                            fmt = Some(cmd);
+                        }
+                    }
+                });
+            egui::ComboBox::from_id_salt("fmt_list")
+                .selected_text("List")
+                .width(96.0)
+                .show_ui(ui, |ui| {
+                    for (label, cmd) in [
+                        ("\u{2022}  Bulleted list", FormatCmd::UnorderedList),
+                        ("1.  Numbered list", FormatCmd::OrderedList),
+                    ] {
+                        if ui.selectable_label(false, label).clicked() {
+                            fmt = Some(cmd);
+                        }
+                    }
+                });
+        });
+        fmt
+    }
+
+    fn edit_tab(&mut self, ui: &mut egui::Ui, mut fmt: Option<FormatCmd>) {
+        let rail = shade(ui.visuals(), 0.025);
+        egui::Panel::left("rail")
+            .resizable(false)
+            .exact_size(48.0)
+            .frame(egui::Frame::NONE.fill(rail).inner_margin(egui::Margin::symmetric(0, 8)))
+            .show(ui, |ui| self.rail_ui(ui));
+
+        let mut acts = Vec::new();
+        egui::Panel::left("outline").default_size(280.0).min_size(200.0).show(ui, |ui| match self.side {
+            Side::Text => acts = self.outline_ui(ui, true),
+            Side::Characters => self.character_list_ui(ui),
+            Side::World => self.world_list_ui(ui),
+            Side::Audio => match self.audio_page {
+                AudioPage::Setup => {
+                    let before = self.selected_char;
+                    self.character_list_ui(ui);
+                    if self.selected_char != before {
+                        self.audio_setup_jump = self.selected_char;
+                    }
+                }
+                AudioPage::Review => acts = self.outline_ui(ui, false),
+            },
+        });
+        for a in acts {
+            self.apply(a);
+        }
+
+        let writing = (self.side == Side::Text && self.front.is_none()) || self.side == Side::World;
+        if writing {
+            egui::Panel::top("format_bar").show(ui, |ui| {
+                if let Some(c) = Self::format_bar(ui) {
+                    fmt = Some(c);
+                }
+            });
+        }
+
+        egui::CentralPanel::default().show(ui, |ui| {
+            let matches = if self.find.open && !self.find.query.needle.is_empty() {
+                search::find_all(&self.book, &self.find.query)
+            } else {
+                Vec::new()
+            };
+            if self.find.open {
+                self.find_bar(ui, &matches);
+                ui.separator();
+            }
+            let matches = if self.find.open && !self.find.query.needle.is_empty() {
+                search::find_all(&self.book, &self.find.query)
+            } else {
+                Vec::new()
+            };
+            if !matches.is_empty() {
+                self.find.current = self.find.current.min(matches.len() - 1);
+            }
+            if self.find.open && self.find.focus {
+                self.show_text();
+            }
+            let fmt = self.fmt_focus.zip(fmt);
+            match self.side {
+                Side::Text => match self.front {
+                    Some(f) => self.front_ui(ui, f),
+                    None => self.document_ui(ui, &matches, fmt),
+                },
+                Side::Characters => self.characters_ui(ui),
+                Side::World => self.world_ui(ui, fmt),
+                Side::Audio => {
+                    ui.horizontal(|ui| {
+                        ui.selectable_value(&mut self.audio_page, AudioPage::Setup, "Setup");
+                        ui.selectable_value(&mut self.audio_page, AudioPage::Review, "Review and generate");
+                    });
+                    ui.separator();
+                    match self.audio_page {
+                        AudioPage::Setup => self.audio_setup_ui(ui),
+                        AudioPage::Review => self.audio_ui(ui),
+                    }
+                }
+            }
+        });
+    }
+
+    // ---------- front matter ----------
+
+    fn set_cover(&mut self, bytes: &[u8]) {
+        match crate::portrait::encode_cover(bytes) {
+            Ok(b64) => {
+                self.snapshot();
+                self.book.front.cover = Some(b64);
+                self.dirty = true;
+                self.message = "Cover updated".into();
+            }
+            Err(e) => self.message = e,
+        }
+    }
+
+    fn cover_texture(&mut self, ctx: &egui::Context) -> Option<egui::TextureHandle> {
+        let Some(b64) = self.book.front.cover.as_ref() else {
+            self.cover_tex = None;
+            return None;
+        };
+        let mut h = DefaultHasher::new();
+        b64.hash(&mut h);
+        let sig = h.finish();
+        if let Some((s, tex)) = &self.cover_tex {
+            if *s == sig {
+                return Some(tex.clone());
+            }
+        }
+        let img = crate::portrait::decode(b64)?;
+        let tex = ctx.load_texture("cover", img, egui::TextureOptions::LINEAR);
+        self.cover_tex = Some((sig, tex.clone()));
+        Some(tex)
+    }
+
+    fn front_ui(&mut self, ui: &mut egui::Ui, f: Front) {
+        egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            ui.add_space(8.0);
+            ui.heading(f.label());
+            ui.add_space(8.0);
+            match f {
+                Front::Cover => self.cover_ui(ui),
+                Front::TitlePage => self.title_page_ui(ui),
+                Front::Copyright => self.copyright_ui(ui),
+            }
+        });
+    }
+
+    fn cover_ui(&mut self, ui: &mut egui::Ui) {
+        let dropped = ui.ctx().input(|i| i.raw.dropped_files.clone());
+        if let Some(file) = dropped.first() {
+            match file.bytes() {
+                Ok(bytes) => self.set_cover(&bytes),
+                Err(e) => self.message = format!("Read failed: {e}"),
+            }
+        }
+        let tex = self.cover_texture(ui.ctx());
+        let mut choose = false;
+        let mut remove = false;
+        ui.horizontal_top(|ui| {
+            let size = vec2(200.0, 320.0);
+            match &tex {
+                Some(t) => {
+                    ui.add(egui::Image::new(t).max_size(size).corner_radius(3.0));
+                }
+                None => {
+                    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+                    let v = ui.visuals();
+                    ui.painter().rect_stroke(
+                        rect,
+                        6.0,
+                        Stroke::new(1.0, v.weak_text_color()),
+                        egui::StrokeKind::Inside,
+                    );
+                    icons::paint(
+                        ui.painter(),
+                        egui::Rect::from_center_size(rect.center() - vec2(0.0, 18.0), vec2(30.0, 30.0)),
+                        Icon::Cover,
+                        v.weak_text_color(),
+                    );
+                    ui.painter().text(
+                        rect.center() + vec2(0.0, 16.0),
+                        Align2::CENTER_CENTER,
+                        "Drop an image here\nor choose a file",
+                        FontId::proportional(12.0),
+                        v.weak_text_color(),
+                    );
+                    if resp.clicked() {
+                        choose = true;
+                    }
+                }
+            }
+            ui.add_space(12.0);
+            ui.vertical(|ui| {
+                ui.label("JPG or PNG. Stores recommend 1600 \u{d7} 2560 pixels (a 1 : 1.6 shape).");
+                ui.weak("It's the ebook's cover and its first screen in Format.");
+                ui.add_space(8.0);
+                if ui.button("Choose image\u{2026}").clicked() {
+                    choose = true;
+                }
+                if tex.is_some() && ui.button("Remove cover").clicked() {
+                    remove = true;
+                }
+            });
+        });
+        if choose {
+            if let Some(path) = rfd::FileDialog::new().add_filter("Image", &["jpg", "jpeg", "png"]).pick_file() {
+                match std::fs::read(&path) {
+                    Ok(b) => self.set_cover(&b),
+                    Err(e) => self.message = format!("Could not read image: {e}"),
+                }
+            }
+        }
+        if remove {
+            self.snapshot();
+            self.book.front.cover = None;
+            self.dirty = true;
+        }
+    }
+
+    fn title_page_ui(&mut self, ui: &mut egui::Ui) {
+        let book = &mut self.book;
+        let mut changed = false;
+        egui::Grid::new("title_page").num_columns(2).spacing([12.0, 10.0]).show(ui, |ui| {
+            for (label, value, hint) in [
+                ("Title", &mut book.title, "Your book's title"),
+                ("Subtitle", &mut book.front.subtitle, "Optional"),
+                ("Author", &mut book.author, "Name as it appears on the cover"),
+                ("Publisher", &mut book.front.publisher, "Optional"),
+            ] {
+                ui.label(label);
+                changed |= ui.add(egui::TextEdit::singleline(value).hint_text(hint).desired_width(360.0)).changed();
+                ui.end_row();
+            }
+        });
+        ui.add_space(8.0);
+        ui.weak("The author's name also fills in the copyright notice.");
+        self.dirty |= changed;
+    }
+
+    fn copyright_ui(&mut self, ui: &mut egui::Ui) {
+        let mut changed = false;
+        let before = self.book.front.copyright;
+        ui.horizontal(|ui| {
+            ui.label("Template");
+            egui::ComboBox::from_id_salt("copyright_template")
+                .selected_text(before.label())
+                .width(240.0)
+                .show_ui(ui, |ui| {
+                    for t in CopyrightTemplate::ALL {
+                        changed |= ui.selectable_value(&mut self.book.front.copyright, t, t.label()).changed();
+                    }
+                });
+        });
+        // Switching to custom text starts from the notice you had.
+        if before != CopyrightTemplate::Custom
+            && self.book.front.copyright == CopyrightTemplate::Custom
+            && self.book.front.copyright_custom.trim().is_empty()
+        {
+            let mut tmp = self.book.clone();
+            tmp.front.copyright = before;
+            self.book.front.copyright_custom = tmp.copyright_text();
+        }
+        ui.add_space(8.0);
+        let year_hint = crate::model::current_year().to_string();
+        let author_hint = if self.book.author.trim().is_empty() { "The author".to_string() } else { self.book.author.clone() };
+        let f = &mut self.book.front;
+        if f.copyright == CopyrightTemplate::Custom {
+            changed |= ui
+                .add(egui::TextEdit::multiline(&mut f.copyright_custom).desired_rows(12).desired_width(f32::INFINITY))
+                .changed();
+        } else {
+            egui::Grid::new("copyright_fields").num_columns(2).spacing([12.0, 10.0]).show(ui, |ui| {
+                for (label, value, hint) in [
+                    ("Year", &mut f.copyright_year, year_hint.as_str()),
+                    ("Copyright holder", &mut f.copyright_holder, author_hint.as_str()),
+                    ("ISBN", &mut f.isbn, "Optional"),
+                    ("Edition", &mut f.edition, "First edition"),
+                ] {
+                    ui.label(label);
+                    changed |= ui.add(egui::TextEdit::singleline(value).hint_text(hint).desired_width(300.0)).changed();
+                    ui.end_row();
+                }
+            });
+            changed |= ui.checkbox(&mut f.fiction_notice, "Add \u{201c}This is a work of fiction\u{2026}\u{201d}").changed();
+            ui.add_space(10.0);
+            ui.label(egui::RichText::new("Preview").weak().small());
+            let text = self.book.copyright_text();
+            egui::Frame::group(ui.style()).inner_margin(12.0).show(ui, |ui| {
+                ui.set_max_width(520.0);
+                ui.label(text);
+            });
+        }
+        self.dirty |= changed;
+    }
+
+    // ---------- Format tab ----------
+
+    fn format_tab(&mut self, ui: &mut egui::Ui) {
+        let ctx = ui.ctx().clone();
+        let key = pages::key(&self.book, self.format_device, self.format_text, ctx.pixels_per_point());
+        if self.format_cache.as_ref().is_none_or(|(k, _)| *k != key) {
+            let layout = pages::paginate(&ctx, &self.book, self.format_device, self.format_text);
+            self.format_cache = Some((key, Arc::new(layout)));
+        }
+        let layout = self.format_cache.as_ref().unwrap().1.clone();
+        let cover = self.cover_texture(&ctx);
+
+        egui::Panel::top("format_toolbar").show(ui, |ui| {
+            ui.horizontal(|ui| {
+                egui::ComboBox::from_id_salt("format_device")
+                    .selected_text(self.format_device.label())
+                    .show_ui(ui, |ui| {
+                        for d in pages::Device::ALL {
+                            ui.selectable_value(&mut self.format_device, d, d.label());
+                        }
+                    });
+                egui::ComboBox::from_id_salt("format_text")
+                    .selected_text(self.format_text.label())
+                    .show_ui(ui, |ui| {
+                        for t in pages::TextSize::ALL {
+                            ui.selectable_value(&mut self.format_text, t, t.label());
+                        }
+                    });
+                ui.label(format!(
+                    "{} screens on this {}",
+                    fmt_thousands(layout.body_pages),
+                    self.format_device.label().to_lowercase()
+                ))
+                .on_hover_text(
+                    "Ebooks reflow to each reader's screen and text size, so this count changes with the device. \
+                     Chapters always start on a new screen. The cover, title page and copyright aren't counted.",
+                );
+                ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                    let (rect, resp) = ui.allocate_exact_size(vec2(28.0, 24.0), Sense::click());
+                    let v = ui.visuals();
+                    let on = self.format_thumbs;
+                    let accent = v.selection.stroke.color;
+                    if on {
+                        ui.painter().rect_filled(rect, 5.0, accent.gamma_multiply(0.15));
+                    } else if resp.hovered() {
+                        ui.painter().rect_filled(rect, 5.0, v.widgets.hovered.weak_bg_fill);
+                    }
+                    let color = if on { accent } else { v.text_color() };
+                    icons::paint(ui.painter(), rect.shrink(4.0), Icon::Thumbnails, color);
+                    if resp.on_hover_text(if on { "Hide page thumbnails" } else { "Show page thumbnails" }).clicked() {
+                        self.format_thumbs = !self.format_thumbs;
+                    }
+                });
+            });
+        });
+
+        egui::Panel::left("book_style").resizable(false).exact_size(220.0).show(ui, |ui| self.book_style_ui(ui));
+
+        if self.format_thumbs {
+            egui::Panel::right("thumbs")
+                .resizable(false)
+                .exact_size(132.0)
+                .show(ui, |ui| self.thumbs_ui(ui, &layout, cover.as_ref()));
+        }
+
+        let canvas = shade(ui.visuals(), 0.08);
+        let mut open: Option<(Option<NodeId>, pages::PageKind)> = None;
+        egui::CentralPanel::default().frame(egui::Frame::NONE.fill(canvas)).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            let gap = 28.0;
+            let row_h = layout.page.y + gap;
+            let mut area = egui::ScrollArea::vertical().id_salt("format_pages").auto_shrink(false);
+            if let Some(i) = self.format_jump.take() {
+                area = area.vertical_scroll_offset(i as f32 * row_h);
+            }
+            area.show_rows(ui, row_h, layout.pages.len(), |ui, range| {
+                self.format_page = range.start;
+                for i in range {
+                    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), row_h), Sense::hover());
+                    let rect = egui::Rect::from_center_size(
+                        egui::pos2(row.center().x, row.top() + gap / 2.0 + layout.page.y / 2.0),
+                        layout.page,
+                    );
+                    let page = &layout.pages[i];
+                    pages::paint_page(ui.painter(), rect, &layout, page, cover.as_ref());
+                    let resp = ui.interact(rect, ui.scope_id().with(("page", i)), Sense::click());
+                    if resp.on_hover_text("Double-click to edit").double_clicked() {
+                        open = Some((page.section, page.kind));
+                    }
+                }
+            });
+        });
+        if let Some((section, kind)) = open {
+            self.show_text();
+            match kind {
+                pages::PageKind::Cover => self.front = Some(Front::Cover),
+                pages::PageKind::Title => self.front = Some(Front::TitlePage),
+                pages::PageKind::Copyright => self.front = Some(Front::Copyright),
+                pages::PageKind::Body(_) => {
+                    if let Some(id) = section {
+                        self.selected = Some(id);
+                        self.scroll_request = Some(id);
+                    }
+                }
+            }
+        }
+    }
+
+    fn thumbs_ui(&mut self, ui: &mut egui::Ui, layout: &pages::Layout, cover: Option<&egui::TextureHandle>) {
+        let w = 84.0;
+        let h = w * layout.page.y / layout.page.x;
+        let row_h = h + 30.0;
+        let current = self.format_page;
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let mut area = egui::ScrollArea::vertical().id_salt("format_thumbs").auto_shrink(false);
+        // Follow the page view, but only when it moves, so the thumbnails
+        // can still be scrolled on their own.
+        if current != self.thumb_followed {
+            self.thumb_followed = current;
+            let r = &self.thumb_range;
+            if !(r.start < current && current + 1 < r.end) {
+                area = area.vertical_scroll_offset((current as f32 - 1.0).max(0.0) * row_h);
+            }
+        }
+        let shown = area.show_rows(
+            ui,
+            row_h,
+            layout.pages.len(),
+            |ui, range| {
+                for i in range {
+                    let (row, resp) = ui.allocate_exact_size(vec2(ui.available_width(), row_h), Sense::click());
+                    let rect = egui::Rect::from_min_size(egui::pos2(row.center().x - w / 2.0, row.top() + 8.0), vec2(w, h));
+                    let v = ui.visuals();
+                    let page = &layout.pages[i];
+                    pages::paint_thumb(ui.painter(), rect, layout, page, cover);
+                    let on = i == current;
+                    let stroke = if on {
+                        Stroke::new(2.0, v.selection.stroke.color)
+                    } else {
+                        Stroke::new(1.0, v.widgets.noninteractive.bg_stroke.color)
+                    };
+                    ui.painter().rect_stroke(rect, 1.0, stroke, egui::StrokeKind::Outside);
+                    let label = match page.kind {
+                        pages::PageKind::Cover => "Cover".to_string(),
+                        pages::PageKind::Title => "Title page".to_string(),
+                        pages::PageKind::Copyright => "Copyright".to_string(),
+                        pages::PageKind::Body(n) => n.to_string(),
+                    };
+                    ui.painter().text(
+                        egui::pos2(row.center().x, rect.bottom() + 11.0),
+                        Align2::CENTER_CENTER,
+                        label,
+                        FontId::proportional(11.0),
+                        if on { v.selection.stroke.color } else { v.weak_text_color() },
+                    );
+                    if resp.clicked() {
+                        self.format_jump = Some(i);
+                    }
+                }
+            },
+        );
+        let first = (shown.state.clamped_offset().y / row_h).floor().max(0.0) as usize;
+        let count = (shown.inner_rect.height() / row_h).ceil() as usize;
+        self.thumb_range = first..first + count;
+    }
+
+    fn book_style_ui(&mut self, ui: &mut egui::Ui) {
+        let before = self.book.style;
+        let st = &mut self.book.style;
+        ui.add_space(6.0);
+        ui.heading("Book style");
+        ui.weak("How the published ebook looks.");
+        ui.add_space(6.0);
+        let combo = |ui: &mut egui::Ui, label: &str, id: &str, current: &str, add: &mut dyn FnMut(&mut egui::Ui)| {
+            ui.label(egui::RichText::new(label).small().weak());
+            egui::ComboBox::from_id_salt(id).selected_text(current).width(190.0).show_ui(ui, |ui| add(ui));
+            ui.add_space(4.0);
+        };
+        let font_label = |f: BodyFont| match f {
+            BodyFont::Serif => "Serif (Crimson Text)",
+            BodyFont::Sans => "Sans serif",
+        };
+        combo(ui, "Body font", "style_font", font_label(st.body_font), &mut |ui| {
+            for f in [BodyFont::Serif, BodyFont::Sans] {
+                ui.selectable_value(&mut st.body_font, f, font_label(f));
+            }
+        });
+        let heading_label = |h: ChapterHeading| match h {
+            ChapterHeading::NumberAndTitle => "Number and title",
+            ChapterHeading::TitleOnly => "Title only",
+            ChapterHeading::NumberOnly => "Number only",
+        };
+        combo(ui, "Chapter heading", "style_heading", heading_label(st.chapter_heading), &mut |ui| {
+            for h in [ChapterHeading::NumberAndTitle, ChapterHeading::TitleOnly, ChapterHeading::NumberOnly] {
+                ui.selectable_value(&mut st.chapter_heading, h, heading_label(h));
+            }
+        });
+        let align_label = |a: HeadingAlign| match a {
+            HeadingAlign::Center => "Centred",
+            HeadingAlign::Left => "Left",
+        };
+        combo(ui, "Heading alignment", "style_align", align_label(st.heading_align), &mut |ui| {
+            for a in [HeadingAlign::Center, HeadingAlign::Left] {
+                ui.selectable_value(&mut st.heading_align, a, align_label(a));
+            }
+        });
+        combo(ui, "Scene break", "style_break", st.scene_break.label(), &mut |ui| {
+            for b in SceneBreak::ALL {
+                ui.selectable_value(&mut st.scene_break, b, b.label());
+            }
+        });
+        let first_label = |f: FirstLine| match f {
+            FirstLine::Flush => "Flush left",
+            FirstLine::FlushCaps => "Flush left, opening words in capitals",
+            FirstLine::Indent => "Indented",
+        };
+        combo(ui, "First paragraph", "style_first", first_label(st.first_line), &mut |ui| {
+            for f in [FirstLine::Flush, FirstLine::FlushCaps, FirstLine::Indent] {
+                ui.selectable_value(&mut st.first_line, f, first_label(f));
+            }
+        });
+        ui.checkbox(&mut st.justify, "Justify text");
+        if self.book.style != before {
+            self.dirty = true;
         }
     }
 
@@ -1685,11 +2540,7 @@ impl App {
             .vscroll(true)
             .max_height(640.0)
             .show(ctx, |ui| {
-                ui.heading("Editor view");
-                ui.radio_value(&mut self.view, View::Chapter, "Single section");
-                ui.radio_value(&mut self.view, View::Manuscript, "Full manuscript");
-                ui.checkbox(&mut self.show_synopsis_in_manuscript, "Show synopses in manuscript");
-                ui.separator();
+                ui.heading("Editor");
                 ui.add(egui::Slider::new(&mut self.font_size, 12.0..=36.0).text("Font size"));
                 ui.checkbox(&mut self.manuscript_format, "Manuscript layout")
                     .on_hover_text("Double-spaced, 0.5\" first-line indent, left-aligned, 6.5\" text column");
@@ -2269,7 +3120,7 @@ impl App {
             }
             if audio::missing_voice(&reqs) {
                 self.message = "Choose a narrator voice in Audio Setup before generating.".into();
-                self.side = Side::AudioSetup;
+                self.go_audio(AudioPage::Setup);
                 return;
             }
             chars += audio::char_count(&reqs);
@@ -2627,11 +3478,13 @@ impl App {
                 self.settings_open = true;
                 self.settings_focus_audio = true;
             }
-            Some(Go::Setup) => self.side = Side::AudioSetup,
-            Some(Go::Characters) => self.side = Side::Characters,
+            Some(Go::Setup) => self.go_audio(AudioPage::Setup),
+            Some(Go::Characters) => {
+                self.tab = Tab::Edit;
+                self.side = Side::Characters;
+            }
             Some(Go::Review) => {
-                self.side = Side::Editor;
-                self.view = View::Audio;
+                self.go_audio(AudioPage::Review);
             }
             Some(Go::Export) => self.export_audio(),
             Some(Go::Copy) => {
@@ -2718,7 +3571,7 @@ impl App {
             }
         });
         if setup {
-            self.side = Side::AudioSetup;
+            self.go_audio(AudioPage::Setup);
         }
         if stop_all {
             self.cancel_generation();
@@ -3296,8 +4149,7 @@ impl eframe::App for App {
                     MenuAction::ExportMarkdown => self.export(true),
                     MenuAction::ExportText => self.export(false),
                     MenuAction::ExportAudio => {
-                        self.side = Side::Editor;
-                        self.view = View::Audio;
+                        self.go_audio(AudioPage::Review);
                     }
                     MenuAction::Quit => self.request(&ctx, Pending::Quit),
                     MenuAction::Undo => self.undo_outline(),
@@ -3373,56 +4225,8 @@ impl eframe::App for App {
             self.last_title = title;
         }
 
-        // Outline (full-height left column)
-        let mut acts = Vec::new();
-        egui::Panel::left("outline")
-            .default_size(300.0)
-            .min_size(200.0)
-            .show(ui, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.selectable_value(&mut self.side, Side::Editor, "Editor");
-                    ui.selectable_value(&mut self.side, Side::Characters, "Characters");
-                    ui.selectable_value(&mut self.side, Side::World, "Background");
-                    ui.selectable_value(&mut self.side, Side::AudioSetup, "Audio Setup");
-                });
-                ui.separator();
-                match self.side {
-                    Side::Characters => {
-                        self.character_list_ui(ui);
-                        return;
-                    }
-                    Side::World => {
-                        self.world_list_ui(ui);
-                        return;
-                    }
-                    Side::AudioSetup => {
-                        let before = self.selected_char;
-                        self.character_list_ui(ui);
-                        if self.selected_char != before {
-                            self.audio_setup_jump = self.selected_char;
-                        }
-                        return;
-                    }
-                    Side::Editor => {}
-                }
-                ui.horizontal(|ui| {
-                    ui.label("Title:");
-                    let r = ui.add(egui::TextEdit::singleline(&mut self.book.title).desired_width(f32::INFINITY));
-                    self.dirty |= r.changed();
-                });
-                ui.horizontal(|ui| {
-                    ui.label("Author:");
-                    let r = ui.add(egui::TextEdit::singleline(&mut self.book.author).desired_width(f32::INFINITY));
-                    self.dirty |= r.changed();
-                });
-                ui.separator();
-                acts = self.outline_ui(ui);
-            });
-        for a in acts {
-            self.apply(a);
-        }
-
-        // Menu bar
+        // Menu bar (macOS uses the native menu instead)
+        #[cfg(not(target_os = "macos"))]
         egui::Panel::top("menu").show(ui, |ui| {
             egui::MenuBar::new().ui(ui, |ui| {
                 #[cfg(not(target_os = "macos"))]
@@ -3457,8 +4261,7 @@ impl eframe::App for App {
                         ui.close();
                     }
                     if ui.button("Audio script…").clicked() {
-                        self.side = Side::Editor;
-                        self.view = View::Audio;
+                        self.go_audio(AudioPage::Review);
                         ui.close();
                     }
                     ui.separator();
@@ -3507,130 +4310,29 @@ impl eframe::App for App {
                 if ui.button("Settings…").clicked() {
                     self.settings_open = true;
                 }
-                if self.side == Side::Editor {
-                    #[cfg(not(target_os = "macos"))]
-                    ui.separator();
-                    ui.selectable_value(&mut self.view, View::Chapter, "Section");
-                    ui.selectable_value(&mut self.view, View::Manuscript, "Manuscript");
-                    ui.selectable_value(&mut self.view, View::Audio, "Audio");
-                }
             });
         });
 
-        if !(self.side == Side::Editor && self.view == View::Audio) {
-            egui::Panel::top("format_bar").show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 4.0;
-                    ui.add_space(2.0);
-                    for (label, cmd, hover) in [
-                        (egui::RichText::new("B").strong(), FormatCmd::Bold, "Bold (Cmd/Ctrl+B)"),
-                        (egui::RichText::new("I").italics(), FormatCmd::Italic, "Italic (Cmd/Ctrl+I)"),
-                        (egui::RichText::new("U").underline(), FormatCmd::Underline, "Underline (Cmd/Ctrl+U)"),
-                    ] {
-                        if ui
-                            .add(egui::Button::new(label).min_size(vec2(30.0, 24.0)))
-                            .on_hover_text(hover)
-                            .clicked()
-                        {
-                            fmt = Some(cmd);
-                        }
-                    }
-                    ui.separator();
-                    egui::ComboBox::from_id_salt("fmt_heading")
-                        .selected_text("Heading")
-                        .width(96.0)
-                        .show_ui(ui, |ui| {
-                            for (label, cmd) in [
-                                ("Heading 1", FormatCmd::Heading(1)),
-                                ("Heading 2", FormatCmd::Heading(2)),
-                                ("Heading 3", FormatCmd::Heading(3)),
-                            ] {
-                                if ui.selectable_label(false, label).clicked() {
-                                    fmt = Some(cmd);
-                                }
-                            }
-                        });
-                    egui::ComboBox::from_id_salt("fmt_list")
-                        .selected_text("List")
-                        .width(96.0)
-                        .show_ui(ui, |ui| {
-                            for (label, cmd) in [
-                                ("\u{2022}  Bulleted list", FormatCmd::UnorderedList),
-                                ("1.  Numbered list", FormatCmd::OrderedList),
-                            ] {
-                                if ui.selectable_label(false, label).clicked() {
-                                    fmt = Some(cmd);
-                                }
-                            }
-                        });
-                });
-            });
-        }
+        // Edit and Format tabs across the top of the window
+        let strip = shade(ui.visuals(), 0.05);
+        egui::Panel::top("tabs")
+            .frame(egui::Frame::NONE.fill(strip).inner_margin(egui::Margin { left: 10, right: 10, top: 6, bottom: 0 }))
+            .show_separator_line(false)
+            .show(ui, |ui| self.tab_strip(ui));
 
         // Status bar
-        egui::Panel::bottom("status").show(ui, |ui| {
-            ui.horizontal(|ui| {
-                let sec = self
-                    .selected
-                    .and_then(|s| self.book.find(s))
-                    .map(|n| n.word_count())
-                    .unwrap_or(0);
-                ui.label(format!(
-                    "{} words total · {} in section",
-                    self.book.total_word_count(),
-                    sec
-                ));
-                ui.separator();
-                ui.weak(
-                    self.path
-                        .as_ref()
-                        .map(|p| p.display().to_string())
-                        .unwrap_or_else(|| "Unsaved".into()),
-                );
-                if !self.message.is_empty() {
-                    ui.separator();
-                    ui.weak(&self.message);
-                }
-            });
-        });
+        egui::Panel::bottom("status").show(ui, |ui| self.status_bar(ui));
 
         self.poll_elevenlabs();
         self.sync_spell_names();
-        if self.side != Side::Editor {
+        if self.side != Side::Text {
             self.refresh_mentions();
         }
 
-        // Document
-        egui::CentralPanel::default().show(ui, |ui| {
-            let matches = if self.find.open && !self.find.query.needle.is_empty() {
-                search::find_all(&self.book, &self.find.query)
-            } else {
-                Vec::new()
-            };
-            if self.find.open {
-                self.find_bar(ui, &matches);
-                ui.separator();
-            }
-            let matches = if self.find.open && !self.find.query.needle.is_empty() {
-                search::find_all(&self.book, &self.find.query)
-            } else {
-                Vec::new()
-            };
-            if !matches.is_empty() {
-                self.find.current = self.find.current.min(matches.len() - 1);
-            }
-            if self.find.open && self.find.focus {
-                self.side = Side::Editor;
-            }
-            let fmt = self.fmt_focus.zip(fmt);
-            match self.side {
-                Side::Characters => self.characters_ui(ui),
-                Side::World => self.world_ui(ui, fmt),
-                Side::AudioSetup => self.audio_setup_ui(ui),
-                Side::Editor if self.view == View::Audio => self.audio_ui(ui),
-                Side::Editor => self.document_ui(ui, &matches, fmt),
-            }
-        });
+        match self.tab {
+            Tab::Edit => self.edit_tab(ui, fmt),
+            Tab::Format => self.format_tab(ui),
+        }
 
         if self.spell_open {
             self.spelling_window(&ctx);
