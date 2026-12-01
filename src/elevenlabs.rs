@@ -59,7 +59,7 @@ struct VoicePage {
 }
 
 fn key_path() -> Option<PathBuf> {
-    dirs::config_dir().map(|d| d.join("Novelist").join("elevenlabs.key"))
+    crate::recents::config_dir().map(|d| d.join("elevenlabs.key"))
 }
 
 /// Where the key is stored, for display.
@@ -70,19 +70,19 @@ pub fn key_location() -> String {
 /// The page where users create API keys.
 pub const KEYS_URL: &str = "https://elevenlabs.io/app/developers/api-keys";
 
-/// One row of ElevenLabs' "Create API Key" form that Novelist relies on.
+/// One row of ElevenLabs' "Create API Key" form that Wordmill relies on.
 pub struct Permission {
     /// The endpoint group as labelled in the form.
     pub endpoint: &'static str,
     /// The level to choose.
     pub level: &'static str,
-    /// What Novelist uses it for.
+    /// What Wordmill uses it for.
     pub used_for: &'static str,
     /// Needed by features that exist today, as opposed to planned ones.
     pub required: bool,
 }
 
-/// The least a Novelist key needs. Everything else in the form can stay at
+/// The least a Wordmill key needs. Everything else in the form can stay at
 /// "No Access".
 pub const PERMISSIONS: &[Permission] = &[
     Permission {
@@ -105,7 +105,7 @@ pub const KEY_ENV: &str = "ELEVENLABS_API_KEY";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeySource {
     None,
-    /// Saved by Novelist in the config folder.
+    /// Saved by Wordmill in the config folder.
     Saved,
     /// Taken from `ELEVENLABS_API_KEY`.
     Environment,

@@ -2668,7 +2668,7 @@ impl App {
             KeySource::Environment => {
                 ui.weak(format!(
                     "Using the {} environment variable. Click Save & check to keep using it when \
-                     Novelist is opened from Finder or the Dock.",
+                     Wordmill is opened from Finder or the Dock.",
                     elevenlabs::KEY_ENV
                 ));
             }
@@ -2685,17 +2685,17 @@ impl App {
             }
             ui.weak("Opens your ElevenLabs API keys page in your browser.");
         });
-        egui::CollapsingHeader::new("How to make a key for Novelist")
+        egui::CollapsingHeader::new("How to make a key for Wordmill")
             .id_salt("eleven_key_help")
             .default_open(self.api_key.trim().is_empty())
             .show(ui, |ui| {
                 ui.label(
-                    "Give Novelist its own restricted key, so it can only do what it needs \
+                    "Give Wordmill its own restricted key, so it can only do what it needs \
                      and can be turned off without affecting anything else.",
                 );
                 ui.add_space(4.0);
                 for step in [
-                    "1. Click Get a key\u{2026}, then Create Key. Name it \u{201C}Novelist\u{201D}.",
+                    "1. Click Get a key\u{2026}, then Create Key. Name it \u{201C}Wordmill\u{201D}.",
                     "2. Leave Restrict Key switched on. Every endpoint starts at No Access.",
                     "3. Change only the endpoints below. Leave everything else at No Access.",
                 ] {
@@ -3351,7 +3351,7 @@ impl App {
             .max_height(680.0)
             .show(ctx, |ui| {
                 ui.label(
-                    "Novelist turns your book into a script for ElevenLabs. Work through these steps in order; \
+                    "Wordmill turns your book into a script for ElevenLabs. Work through these steps in order; \
                      each one shows its progress.",
                 );
                 ui.add_space(8.0);
@@ -3432,7 +3432,7 @@ impl App {
                 step(ui, 5, "Export the script (optional)", None, &|ui| {
                     ui.label(
                         "Writes script.txt, a readable version to check or share, and the raw Text to Dialogue \
-                         request files. Not needed to generate audio in Novelist.",
+                         request files. Not needed to generate audio in Wordmill.",
                     );
                     if let Some(d) = &exported {
                         ui.weak(format!("Last exported to {}", d.display()));
@@ -4216,7 +4216,7 @@ impl eframe::App for App {
         }
 
         let title = format!(
-            "{}{} — Novelist",
+            "{}{} — Wordmill",
             self.book.title,
             if self.dirty { " •" } else { "" }
         );
