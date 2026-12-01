@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 pub type NodeId = u64;
 
@@ -53,6 +53,31 @@ pub struct Node {
     /// `None` (older files) means: infer from the title.
     #[serde(default)]
     pub kind: Option<NodeKind>,
+    /// Speakers chosen by hand in the Audio view, keyed by the paragraph's
+    /// trimmed text. Editing a paragraph orphans its entry, so it falls back
+    /// to automatic attribution; see `prune_audio_speakers`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub audio_speakers: BTreeMap<String, Speaker>,
+    /// The last audio generated for this section.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audio: Option<SectionAudio>,
+}
+
+/// A generated audio file, and a fingerprint of what produced it so edits
+/// can mark it out of date.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SectionAudio {
+    /// File name inside the book's audio folder.
+    pub file: String,
+    /// `audio::fingerprint` of the requests it was generated from.
+    pub fingerprint: String,
+}
+
+/// Who voices a dialogue paragraph, when set by hand.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Speaker {
+    Narrator,
+    Character(NodeId),
 }
 
 /// A person in the story. `aliases` is a comma-separated list of other names
@@ -74,6 +99,13 @@ pub struct Character {
     /// Portrait as base64-encoded JPEG (see `portrait::encode`).
     #[serde(default)]
     pub image: Option<String>,
+    /// ElevenLabs voice ID for this character in full-cast audio exports.
+    #[serde(default)]
+    pub voice_id: String,
+    /// Delivery direction for audio exports, sent as an audio tag such as
+    /// `[gravelly, low, slow]`.
+    #[serde(default)]
+    pub voice_direction: String,
 }
 
 fn default_genre() -> String {
@@ -118,6 +150,83 @@ impl WorldEntry {
     }
 }
 
+/// How dialogue is voiced in an audio-script export.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum VoiceMode {
+    /// One narrator voice performs every character, guided by audio tags.
+    #[default]
+    Narrator,
+    /// Characters with a voice ID get their own voice; others use the narrator.
+    Cast,
+}
+
+/// ElevenLabs' stability modes. Lower stability follows audio tags more
+/// closely but can drift; higher is steadier but largely ignores them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Stability {
+    Creative,
+    #[default]
+    Natural,
+    Robust,
+}
+
+impl Stability {
+    pub const ALL: [Stability; 3] = [Stability::Creative, Stability::Natural, Stability::Robust];
+
+    /// The value sent as `settings.stability`.
+    pub fn value(self) -> f32 {
+        match self {
+            Stability::Creative => 0.0,
+            Stability::Natural => 0.5,
+            Stability::Robust => 1.0,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Stability::Creative => "Creative",
+            Stability::Natural => "Natural",
+            Stability::Robust => "Robust",
+        }
+    }
+
+    pub fn help(self) -> &'static str {
+        match self {
+            Stability::Creative => "Most expressive and follows voice directions closely, but can drift or misread lines.",
+            Stability::Natural => "Balanced and closest to the original voice. ElevenLabs' default.",
+            Stability::Robust => "Very steady and consistent, but largely ignores voice directions.",
+        }
+    }
+}
+
+fn default_audio_model() -> String {
+    "eleven_v3".into()
+}
+
+/// Book-level settings for ElevenLabs audio-script export.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AudioSettings {
+    #[serde(default)]
+    pub narrator_voice_id: String,
+    #[serde(default)]
+    pub mode: VoiceMode,
+    #[serde(default = "default_audio_model")]
+    pub model_id: String,
+    #[serde(default)]
+    pub stability: Stability,
+}
+
+impl Default for AudioSettings {
+    fn default() -> Self {
+        Self {
+            narrator_voice_id: String::new(),
+            mode: VoiceMode::default(),
+            model_id: default_audio_model(),
+            stability: Stability::default(),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DropPos {
     Before,
@@ -141,6 +250,8 @@ pub struct Book {
     /// Novel type; selects the suggested background categories.
     #[serde(default = "default_genre")]
     pub genre: String,
+    #[serde(default)]
+    pub audio: AudioSettings,
     next_id: NodeId,
 }
 
@@ -154,6 +265,7 @@ impl Default for Book {
             characters: Vec::new(),
             world: Vec::new(),
             genre: default_genre(),
+            audio: AudioSettings::default(),
             next_id: 1,
         };
         book.add_child(None, "Chapter 1");
@@ -164,6 +276,15 @@ impl Default for Book {
 impl Node {
     pub fn kind(&self) -> NodeKind {
         self.kind.unwrap_or_else(|| infer_kind(&self.title))
+    }
+
+    /// Drop hand-set speakers whose paragraph no longer exists in the body.
+    pub fn prune_audio_speakers(&mut self) {
+        if self.audio_speakers.is_empty() {
+            return;
+        }
+        let paras: std::collections::HashSet<&str> = self.body.lines().map(str::trim).collect();
+        self.audio_speakers.retain(|k, _| paras.contains(k.as_str()));
     }
 
     pub fn word_count(&self) -> usize {
@@ -302,6 +423,8 @@ impl Book {
             children: Vec::new(),
             collapsed: false,
             kind: None,
+            audio_speakers: BTreeMap::new(),
+            audio: None,
         }
     }
 

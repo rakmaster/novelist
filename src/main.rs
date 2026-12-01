@@ -1,5 +1,7 @@
 mod app;
+mod audio;
 mod editor;
+mod elevenlabs;
 mod format;
 mod import;
 #[cfg(target_os = "macos")]
