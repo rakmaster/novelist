@@ -5,12 +5,23 @@ use image::codecs::jpeg::JpegEncoder;
 use image::DynamicImage;
 
 const MAX_SIDE: u32 = 768;
+const COVER_MAX_SIDE: u32 = 2560;
 
 /// Decode any supported image (jpeg/png), downscale it to at most `MAX_SIDE`
 /// pixels, and return it as base64-encoded JPEG for storage in the book file.
 pub fn encode(bytes: &[u8]) -> Result<String, String> {
+    encode_max(bytes, MAX_SIDE)
+}
+
+/// Like `encode`, but keeps enough resolution for an ebook cover
+/// (stores recommend 1600 x 2560).
+pub fn encode_cover(bytes: &[u8]) -> Result<String, String> {
+    encode_max(bytes, COVER_MAX_SIDE)
+}
+
+fn encode_max(bytes: &[u8], max_side: u32) -> Result<String, String> {
     let img = image::load_from_memory(bytes).map_err(|e| format!("Unsupported image: {e}"))?;
-    let rgb = DynamicImage::ImageRgb8(img.thumbnail(MAX_SIDE, MAX_SIDE).to_rgb8());
+    let rgb = DynamicImage::ImageRgb8(img.thumbnail(max_side, max_side).to_rgb8());
     let mut out = Vec::new();
     rgb.write_with_encoder(JpegEncoder::new_with_quality(&mut out, 90))
         .map_err(|e| format!("Could not encode image: {e}"))?;

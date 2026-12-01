@@ -6,7 +6,7 @@ pub type NodeId = u64;
 /// What an outline item is. A `Part` only divides the book (title and
 /// synopsis, no text); `Matter` is an unnumbered front/back section such as a
 /// Prelude or Epilogue; everything else is a `Chapter`.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum NodeKind {
     #[default]
     Chapter,
@@ -227,6 +227,170 @@ impl Default for AudioSettings {
     }
 }
 
+/// Which copyright notice the Copyright page uses.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum CopyrightTemplate {
+    #[default]
+    AllRightsReserved,
+    CreativeCommons,
+    PublicDomain,
+    /// The text in `FrontMatter::copyright_custom`, as written.
+    Custom,
+}
+
+impl CopyrightTemplate {
+    pub const ALL: [CopyrightTemplate; 4] = [
+        CopyrightTemplate::AllRightsReserved,
+        CopyrightTemplate::CreativeCommons,
+        CopyrightTemplate::PublicDomain,
+        CopyrightTemplate::Custom,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            CopyrightTemplate::AllRightsReserved => "All rights reserved",
+            CopyrightTemplate::CreativeCommons => "Creative Commons (CC BY 4.0)",
+            CopyrightTemplate::PublicDomain => "Public domain (CC0)",
+            CopyrightTemplate::Custom => "Custom text",
+        }
+    }
+}
+
+/// The three permanent pages at the front of every book. They live outside the
+/// outline so they can't be deleted or moved, and their words aren't counted.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FrontMatter {
+    /// Cover image as base64-encoded JPEG (see `portrait::encode_cover`).
+    pub cover: Option<String>,
+    pub subtitle: String,
+    pub publisher: String,
+    pub copyright: CopyrightTemplate,
+    /// Empty means the current year.
+    pub copyright_year: String,
+    /// Empty means the author.
+    pub copyright_holder: String,
+    pub isbn: String,
+    pub edition: String,
+    /// "This is a work of fiction..." paragraph.
+    pub fiction_notice: bool,
+    pub copyright_custom: String,
+}
+
+impl Default for FrontMatter {
+    fn default() -> Self {
+        Self {
+            cover: None,
+            subtitle: String::new(),
+            publisher: String::new(),
+            copyright: CopyrightTemplate::default(),
+            copyright_year: String::new(),
+            copyright_holder: String::new(),
+            isbn: String::new(),
+            edition: String::new(),
+            fiction_notice: true,
+            copyright_custom: String::new(),
+        }
+    }
+}
+
+/// The year now, from the system clock (UTC).
+pub fn current_year() -> i64 {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
+    // Civil-from-days (Howard Hinnant), year only.
+    let z = secs.div_euclid(86_400) + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    yoe + era * 400 + i64::from(month <= 2)
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum BodyFont {
+    #[default]
+    Serif,
+    Sans,
+}
+
+/// What a chapter opening shows above the text.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ChapterHeading {
+    /// "Chapter 3" over the title (the number line is left out when the
+    /// title already says "Chapter 3").
+    #[default]
+    NumberAndTitle,
+    TitleOnly,
+    NumberOnly,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum HeadingAlign {
+    #[default]
+    Center,
+    Left,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum SceneBreak {
+    #[default]
+    Asterisks,
+    Dots,
+    Tilde,
+    Blank,
+}
+
+impl SceneBreak {
+    pub const ALL: [SceneBreak; 4] = [SceneBreak::Asterisks, SceneBreak::Dots, SceneBreak::Tilde, SceneBreak::Blank];
+
+    pub fn symbol(self) -> &'static str {
+        match self {
+            SceneBreak::Asterisks => "*      *      *",
+            SceneBreak::Dots => "\u{2022}   \u{2022}   \u{2022}",
+            SceneBreak::Tilde => "~",
+            SceneBreak::Blank => "",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            SceneBreak::Asterisks => "* * *",
+            SceneBreak::Dots => "\u{2022} \u{2022} \u{2022}",
+            SceneBreak::Tilde => "~",
+            SceneBreak::Blank => "Blank line",
+        }
+    }
+}
+
+/// How the first paragraph of a chapter or scene starts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum FirstLine {
+    /// Flush left; later paragraphs indented (the usual novel style).
+    #[default]
+    Flush,
+    /// Flush left with the opening words in capitals.
+    FlushCaps,
+    /// Indented like every other paragraph.
+    Indent,
+}
+
+/// The look of the published book, used by the Format tab and EPUB export.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BookStyle {
+    pub body_font: BodyFont,
+    pub chapter_heading: ChapterHeading,
+    pub heading_align: HeadingAlign,
+    pub scene_break: SceneBreak,
+    pub first_line: FirstLine,
+    pub justify: bool,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DropPos {
     Before,
@@ -252,6 +416,10 @@ pub struct Book {
     pub genre: String,
     #[serde(default)]
     pub audio: AudioSettings,
+    #[serde(default)]
+    pub front: FrontMatter,
+    #[serde(default)]
+    pub style: BookStyle,
     next_id: NodeId,
 }
 
@@ -266,6 +434,8 @@ impl Default for Book {
             world: Vec::new(),
             genre: default_genre(),
             audio: AudioSettings::default(),
+            front: FrontMatter::default(),
+            style: BookStyle::default(),
             next_id: 1,
         };
         book.add_child(None, "Chapter 1");
@@ -599,8 +769,66 @@ impl Book {
         out
     }
 
+    /// Words in the outline sections only; the cover, title page and
+    /// copyright page are not counted.
     pub fn total_word_count(&self) -> usize {
         self.roots.iter().map(Node::total_word_count).sum()
+    }
+
+    /// The Copyright page text for the chosen template.
+    pub fn copyright_text(&self) -> String {
+        let f = &self.front;
+        if f.copyright == CopyrightTemplate::Custom {
+            return f.copyright_custom.clone();
+        }
+        let year = match f.copyright_year.trim() {
+            "" => current_year().to_string(),
+            y => y.to_string(),
+        };
+        let holder = match (f.copyright_holder.trim(), self.author.trim()) {
+            ("", "") => "the author",
+            ("", a) => a,
+            (h, _) => h,
+        };
+        let mut out = match f.copyright {
+            CopyrightTemplate::AllRightsReserved => format!(
+                "Copyright \u{a9} {year} {holder}\nAll rights reserved.\n\n\
+                 No part of this book may be reproduced in any form or by any means without written \
+                 permission from the copyright holder, except for brief quotations in a review."
+            ),
+            CopyrightTemplate::CreativeCommons => format!(
+                "Copyright \u{a9} {year} {holder}\n\n\
+                 This work is licensed under the Creative Commons Attribution 4.0 International License. \
+                 To view a copy of this license, visit creativecommons.org/licenses/by/4.0/."
+            ),
+            CopyrightTemplate::PublicDomain => format!(
+                "{holder} has dedicated this work to the public domain ({year}) under CC0 1.0 Universal. \
+                 You may copy, modify and distribute it without asking permission."
+            ),
+            CopyrightTemplate::Custom => unreachable!(),
+        };
+        if f.fiction_notice {
+            out.push_str(
+                "\n\nThis is a work of fiction. Names, characters, places and incidents are the products \
+                 of the author's imagination or are used fictitiously. Any resemblance to actual persons, \
+                 living or dead, or to actual events is coincidental.",
+            );
+        }
+        let mut tail = Vec::new();
+        if !f.isbn.trim().is_empty() {
+            tail.push(format!("ISBN {}", f.isbn.trim()));
+        }
+        if !f.publisher.trim().is_empty() {
+            tail.push(format!("Published by {}", f.publisher.trim()));
+        }
+        if !f.edition.trim().is_empty() {
+            tail.push(f.edition.trim().to_string());
+        }
+        if !tail.is_empty() {
+            out.push_str("\n\n");
+            out.push_str(&tail.join("\n"));
+        }
+        out
     }
 
     /// Append sections parsed from a plain-text outline. Recognised lines:
@@ -851,5 +1079,39 @@ mod tests {
         assert_eq!(b.total_word_count(), 3);
         b.remove(a);
         assert_eq!(titles(&b), ["B", "C"]);
+    }
+
+    #[test]
+    fn copyright_text_fills_in_from_title_page() {
+        let mut b = Book::default();
+        b.author = "Jane Writer".into();
+        b.front.copyright_year = "2026".into();
+        b.front.isbn = "978-0-00-000000-0".into();
+        let t = b.copyright_text();
+        assert!(t.starts_with("Copyright \u{a9} 2026 Jane Writer\nAll rights reserved."));
+        assert!(t.contains("work of fiction"));
+        assert!(t.ends_with("ISBN 978-0-00-000000-0"));
+        b.front.fiction_notice = false;
+        assert!(!b.copyright_text().contains("work of fiction"));
+        b.front.copyright = CopyrightTemplate::Custom;
+        b.front.copyright_custom = "Mine.".into();
+        assert_eq!(b.copyright_text(), "Mine.");
+    }
+
+    #[test]
+    fn older_files_get_default_front_matter_and_style() {
+        let json = r#"{"title":"Old","roots":[],"next_id":1}"#;
+        let b: Book = serde_json::from_str(json).unwrap();
+        assert!(b.front.fiction_notice);
+        assert!(b.front.cover.is_none());
+        assert_eq!(b.style, BookStyle::default());
+    }
+
+    #[test]
+    fn front_matter_words_are_not_counted() {
+        let mut b = Book::default();
+        b.front.subtitle = "many words here".into();
+        b.front.copyright_custom = "and here too".into();
+        assert_eq!(b.total_word_count(), 0);
     }
 }

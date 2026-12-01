@@ -3,10 +3,12 @@ mod audio;
 mod editor;
 mod elevenlabs;
 mod format;
+mod icons;
 mod import;
 #[cfg(target_os = "macos")]
 mod macos_menu;
 mod model;
+mod pages;
 mod portrait;
 mod recents;
 mod search;
