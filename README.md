@@ -1,4 +1,4 @@
-# Novelist
+# Wordmill
 
 A desktop novel-writing app built in Rust with [egui](https://github.com/emilk/egui)/eframe. Organize your book as an outline of sections, keep character and world notes beside the editor, and write in a distraction-free manuscript view.
 
@@ -15,7 +15,7 @@ A desktop novel-writing app built in Rust with [egui](https://github.com/emilk/e
 - **Find & Replace** — book-wide search with match highlighting and section jumping.
 - **Import & Export** — import Markdown or plain text into an outline; export the book back to Markdown or plain text.
 - **Audio setup** — the microphone icon in the rail, with two pages: **Setup** and **Review and generate**. Setup holds the narrator voice, narration mode (one narrator performing everyone via audio tags, or a full cast), stability (Creative / Natural / Robust) and the cast. Every character gets a card with name, description, voice direction and a searchable voice picker with ▶ sample playback; add new characters from the same page. The connection status, an **Audio service…** button and **? Help** sit at the top. Help is a live checklist of the whole workflow (connect, narration, voices, review, optional export, generate) that shows each step's progress and has a button to jump to it.
-- **Audio service (Settings)** — choose ElevenLabs, get and save a restricted API key (kept in your config folder, not the book file, or read from `ELEVENLABS_API_KEY`), and check it. The built-in guide lists the only permissions Novelist needs.
+- **Audio service (Settings)** — choose ElevenLabs, get and save a restricted API key (kept in your config folder, not the book file, or read from `ELEVENLABS_API_KEY`), and check it. The built-in guide lists the only permissions Wordmill needs.
 - **Review and generate** — shows each section as it will be spoken. Dialogue is attributed automatically (speech verbs, action beats, then back-and-forth); guesses are highlighted with a one-click ✔ Confirm, Next/Previous steps through them book-wide, and a dropdown fixes any line's speaker. **Generate audio** sends a section (or **Generate all…**) to ElevenLabs Text to Dialogue after showing the character/credit cost, saves one MP3 per section in a `<book> audio` folder beside the book, plays it in the app, and marks it out of date when the text, speakers, voices or stability change. Export still writes a review script plus the raw request files.
 - **Settings** — editor font size, manuscript layout (double-spaced, first-line indent), theme, and the audio service.
 - **Native macOS menus** — File, Edit, and Settings… (⌘,) live in the Apple menu bar; in-window menus on other platforms.

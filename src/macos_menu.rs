@@ -80,15 +80,15 @@ impl NativeMenu {
         let sep = PredefinedMenuItem::separator;
 
         // The first submenu becomes the application menu on macOS.
-        let app_menu = Submenu::new("Novelist", true);
-        let quit = item("quit", "Quit Novelist", accel(Code::KeyQ));
+        let app_menu = Submenu::new("Wordmill", true);
+        let quit = item("quit", "Quit Wordmill", accel(Code::KeyQ));
         let settings = item("settings", "Settings…", accel(Code::Comma));
         let _ = app_menu.append_items(&[
-            &PredefinedMenuItem::about(Some("Novelist"), None),
+            &PredefinedMenuItem::about(Some("Wordmill"), None),
             &sep(),
             &settings,
             &sep(),
-            &PredefinedMenuItem::hide(Some("Novelist")),
+            &PredefinedMenuItem::hide(Some("Wordmill")),
             &PredefinedMenuItem::hide_others(None),
             &PredefinedMenuItem::show_all(None),
             &sep(),
