@@ -9,6 +9,8 @@ use eframe::egui;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 const API: &str = "https://api.elevenlabs.io";
@@ -92,8 +94,8 @@ pub const PERMISSIONS: &[Permission] = &[
     Permission {
         endpoint: "Text to Speech",
         level: "Access",
-        used_for: "Generating audio from your book (not built yet; add it when that arrives)",
-        required: false,
+        used_for: "Generate audio: turning sections into MP3s (uses credits)",
+        required: true,
     },
 ];
 
@@ -187,9 +189,50 @@ fn download(url: &str) -> Result<Vec<u8>, String> {
         .map_err(describe)
 }
 
+/// Readable message for a failed API call, using ElevenLabs' own error
+/// detail when the body has one.
+fn api_error(status: u16, body: &str, need: &str) -> String {
+    let detail = serde_json::from_str::<serde_json::Value>(body).ok().and_then(|v| {
+        let d = &v["detail"];
+        d["message"].as_str().or_else(|| d.as_str()).map(str::to_string)
+    });
+    match (status, detail) {
+        (401, Some(d)) if d.to_lowercase().contains("quota") || d.to_lowercase().contains("credit") => {
+            format!("Not enough credits: {d}")
+        }
+        (401, _) => "ElevenLabs didn't accept this API key. Check it in Settings \u{2192} Audio service.".into(),
+        (403, _) => format!("This key isn't allowed to {need}. Edit the key on ElevenLabs to allow it."),
+        (429, _) => "ElevenLabs is busy or your plan's limit was reached. Try again shortly.".into(),
+        (_, Some(d)) => format!("ElevenLabs error {status}: {d}"),
+        _ => format!("ElevenLabs returned HTTP {status}"),
+    }
+}
+
+/// Generate one Text to Dialogue request; returns MP3 bytes.
+pub fn text_to_dialogue(key: &str, req: &crate::audio::Request) -> Result<Vec<u8>, String> {
+    let mut resp = ureq::post(format!("{API}/v1/text-to-dialogue"))
+        .config()
+        .http_status_as_error(false)
+        .build()
+        .header("xi-api-key", key)
+        .query("output_format", "mp3_44100_128")
+        .send_json(req)
+        .map_err(|e| e.to_string())?;
+    let status = resp.status().as_u16();
+    if status >= 400 {
+        let body = resp.body_mut().read_to_string().unwrap_or_default();
+        return Err(api_error(status, &body, "generate speech (set Text to Speech to Access)"));
+    }
+    resp.body_mut().with_config().limit(200 * 1024 * 1024).read_to_vec().map_err(|e| e.to_string())
+}
+
 pub enum Event {
     Voices(Result<Vec<Voice>, String>),
     Preview { voice_id: String, result: Result<Vec<u8>, String> },
+    /// `done` of `total` requests for a section have finished.
+    Progress { section: crate::model::NodeId, done: usize, total: usize },
+    /// A section finished; the MP3 was written to the job's path.
+    Generated { section: crate::model::NodeId, result: Result<(), String> },
 }
 
 /// Runs requests off the UI thread and wakes the UI when they finish.
@@ -221,9 +264,59 @@ impl Client {
         self.spawn(move || Event::Preview { result: download(&url), voice_id });
     }
 
+    /// Generate a section's requests in order, join the MP3 parts and write
+    /// them to `path`. Setting `cancel` stops before the next request.
+    pub fn generate(
+        &self,
+        key: String,
+        section: crate::model::NodeId,
+        reqs: Vec<crate::audio::Request>,
+        path: PathBuf,
+        cancel: Arc<AtomicBool>,
+    ) {
+        let (tx, ctx) = (self.tx.clone(), self.ctx.clone());
+        std::thread::spawn(move || {
+            let total = reqs.len();
+            let mut audio = Vec::new();
+            let mut result = Ok(());
+            for (i, r) in reqs.iter().enumerate() {
+                if cancel.load(Ordering::Relaxed) {
+                    result = Err("Cancelled".to_string());
+                    break;
+                }
+                match text_to_dialogue(&key, r) {
+                    // MP3 is a stream of independent frames, so parts can be
+                    // joined end to end.
+                    Ok(bytes) => audio.extend_from_slice(&bytes),
+                    Err(e) => {
+                        result = Err(e);
+                        break;
+                    }
+                }
+                let _ = tx.send(Event::Progress { section, done: i + 1, total });
+                ctx.request_repaint();
+            }
+            if result.is_ok() {
+                result = write_atomic(&path, &audio).map_err(|e| format!("Could not save {}: {e}", path.display()));
+            }
+            let _ = tx.send(Event::Generated { section, result });
+            ctx.request_repaint();
+        });
+    }
+
     pub fn poll(&self) -> Vec<Event> {
         self.rx.try_iter().collect()
     }
+}
+
+/// Write via a temporary file so a failed write never leaves half an MP3.
+fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = path.with_extension("mp3.part");
+    std::fs::write(&tmp, bytes)?;
+    std::fs::rename(&tmp, path)
 }
 
 /// Plays one sample at a time on the default output device.
@@ -261,6 +354,15 @@ impl Player {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn api_errors_are_readable() {
+        assert!(api_error(401, r#"{"detail":{"status":"quota_exceeded","message":"This request exceeds your quota."}}"#, "x")
+            .starts_with("Not enough credits"));
+        assert!(api_error(403, "", "generate speech").contains("generate speech"));
+        assert_eq!(api_error(422, r#"{"detail":"bad voice"}"#, "x"), "ElevenLabs error 422: bad voice");
+        assert_eq!(api_error(500, "oops", "x"), "ElevenLabs returned HTTP 500");
+    }
 
     #[test]
     fn saved_key_wins_over_environment() {

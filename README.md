@@ -10,10 +10,10 @@ A desktop novel-writing app built in Rust with [egui](https://github.com/emilk/e
 - **Spellcheck** — offline dictionary with character/world names automatically recognized, right-click suggestions, ignore-for-session, add-to-dictionary, and smart handling of possessives (`Ragman's`, `Ragmans'`).
 - **Find & Replace** — book-wide search with match highlighting and section jumping.
 - **Import & Export** — import Markdown or plain text into an outline; export the book back to Markdown or plain text.
-- **Audio Setup** — a fourth tab beside Editor, Characters and Background for the narrator voice, narration mode (one narrator performing everyone via audio tags, or a full cast) and the cast. Every character gets a card with name, description, voice direction and a searchable voice picker with ▶ sample playback; add new characters from the same page. The connection status, an **Audio service…** button and **? Help** sit at the top. Help is a live checklist of the whole workflow (connect, narration, voices, review, export, generate) with a button for each step and a copyable command that turns the exported files into MP3s.
+- **Audio Setup** — a fourth tab beside Editor, Characters and Background for the narrator voice, narration mode (one narrator performing everyone via audio tags, or a full cast), stability (Creative / Natural / Robust) and the cast. Every character gets a card with name, description, voice direction and a searchable voice picker with ▶ sample playback; add new characters from the same page. The connection status, an **Audio service…** button and **? Help** sit at the top. Help is a live checklist of the whole workflow (connect, narration, voices, review, optional export, generate) that shows each step's progress and has a button to jump to it.
 - **Audio service (Settings)** — choose ElevenLabs, get and save a restricted API key (kept in your config folder, not the book file, or read from `ELEVENLABS_API_KEY`), and check it. The built-in guide lists the only permissions Novelist needs.
-- **Audio view** — a third editor tab beside Section and Manuscript that shows each section as it will be spoken. Dialogue is attributed automatically (speech verbs, action beats, then back-and-forth); guesses are highlighted with a one-click ✔ Confirm, Next/Previous steps through them book-wide, and a dropdown fixes any line's speaker. Export writes a review script plus Text to Dialogue request files.
-- **Settings** — font size, manuscript layout (double-spaced, first-line indent), theme, and synopsis display.
+- **Audio view** — a third editor tab beside Section and Manuscript that shows each section as it will be spoken. Dialogue is attributed automatically (speech verbs, action beats, then back-and-forth); guesses are highlighted with a one-click ✔ Confirm, Next/Previous steps through them book-wide, and a dropdown fixes any line's speaker. **Generate audio** sends a section (or **Generate all…**) to ElevenLabs Text to Dialogue after showing the character/credit cost, saves one MP3 per section in a `<book> audio` folder beside the book, plays it in the app, and marks it out of date when the text, speakers, voices or stability change. Export still writes a review script plus the raw request files.
+- **Settings** — font size, manuscript layout (double-spaced, first-line indent), theme, synopsis display, and the audio service.
 - **Native macOS menus** — File, Edit, and Settings… (⌘,) live in the Apple menu bar; in-window menus on other platforms.
 
 ## Build & Run
@@ -46,7 +46,7 @@ cargo test       # run the test suite
 src/
   app.rs         application shell, menus, panels, windows
   audio.rs       dialogue attribution and ElevenLabs audio-script export
-  elevenlabs.rs  API key storage, voice list, preview playback
+  elevenlabs.rs  API key storage, voice list, sample playback, audio generation
   editor.rs      manuscript editor widget and formatting commands
   model.rs       book/document data model
   format.rs      markdown/inline format parsing and serialization

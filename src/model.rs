@@ -58,6 +58,19 @@ pub struct Node {
     /// to automatic attribution; see `prune_audio_speakers`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub audio_speakers: BTreeMap<String, Speaker>,
+    /// The last audio generated for this section.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audio: Option<SectionAudio>,
+}
+
+/// A generated audio file, and a fingerprint of what produced it so edits
+/// can mark it out of date.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SectionAudio {
+    /// File name inside the book's audio folder.
+    pub file: String,
+    /// `audio::fingerprint` of the requests it was generated from.
+    pub fingerprint: String,
 }
 
 /// Who voices a dialogue paragraph, when set by hand.
@@ -411,6 +424,7 @@ impl Book {
             collapsed: false,
             kind: None,
             audio_speakers: BTreeMap::new(),
+            audio: None,
         }
     }
 

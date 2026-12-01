@@ -10,7 +10,10 @@ use crate::spell::SpellChecker;
 use eframe::egui::{self, Align, Align2, Color32, FontFamily, FontId, Key, Sense, Stroke, vec2};
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::collections::VecDeque;
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 const MAX_UNDO: usize = 50;
 
@@ -43,6 +46,55 @@ enum View {
     Chapter,
     Manuscript,
     Audio,
+}
+
+/// A section being generated.
+struct GenJob {
+    section: NodeId,
+    done: usize,
+    total: usize,
+    cancel: Arc<AtomicBool>,
+    file: String,
+    fingerprint: String,
+}
+
+/// Generation waiting for the user to accept the cost.
+struct GenConfirm {
+    sections: Vec<NodeId>,
+    chars: usize,
+    unreviewed: usize,
+}
+
+/// A section's generated audio, as shown in the Audio view.
+enum GenState {
+    /// No audio yet; maybe a failed attempt's message.
+    None(Option<String>),
+    Queued,
+    Generating(usize, usize),
+    Current(PathBuf),
+    /// Audio exists but the text, voices or settings changed since.
+    Stale(PathBuf, Option<String>),
+}
+
+fn fmt_thousands(n: usize) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+#[cfg(not(target_os = "macos"))]
+fn webbrowser_open(dir: &std::path::Path) -> std::io::Result<()> {
+    #[cfg(target_os = "windows")]
+    let cmd = "explorer";
+    #[cfg(not(target_os = "windows"))]
+    let cmd = "xdg-open";
+    std::process::Command::new(cmd).arg(dir).spawn().map(|_| ())
 }
 
 /// State of the ElevenLabs connection, as shown in Audio Setup.
@@ -151,6 +203,10 @@ pub struct App {
     /// Scroll Settings to the Audio service section when it next opens.
     settings_focus_audio: bool,
     audio_help_open: bool,
+    gen_active: Option<GenJob>,
+    gen_queue: VecDeque<NodeId>,
+    gen_errors: HashMap<NodeId, String>,
+    gen_confirm: Option<GenConfirm>,
     /// Folder of the most recent audio export this session.
     last_audio_export: Option<PathBuf>,
     connection: Connection,
@@ -226,6 +282,10 @@ impl App {
             audio_service_on: key_source != KeySource::None,
             settings_focus_audio: false,
             audio_help_open: false,
+            gen_active: None,
+            gen_queue: VecDeque::new(),
+            gen_errors: HashMap::new(),
+            gen_confirm: None,
             last_audio_export: None,
             connection: Connection::Unchecked,
             voices: Vec::new(),
@@ -264,6 +324,9 @@ impl App {
     // ---------- document / file handling ----------
 
     fn load_book(&mut self, book: Book, path: Option<PathBuf>) {
+        self.cancel_generation();
+        self.gen_errors.clear();
+        self.gen_confirm = None;
         self.spell = SpellChecker::new(&book.custom_words);
         self.spell_terms.clear();
         self.mention_cache = None;
@@ -1837,6 +1900,36 @@ impl App {
                     self.voices = v;
                 }
                 Event::Voices(Err(e)) => self.connection = Connection::Failed(e),
+                Event::Progress { section, done, total } => {
+                    if let Some(job) = self.gen_active.as_mut().filter(|j| j.section == section) {
+                        job.done = done;
+                        job.total = total;
+                    }
+                }
+                Event::Generated { section, result } => {
+                    let job = self.gen_active.take().filter(|j| j.section == section);
+                    match result {
+                        Ok(()) => {
+                            if let (Some(job), Some(n)) = (job, self.book.find_mut(section)) {
+                                n.audio = Some(crate::model::SectionAudio { file: job.file, fingerprint: job.fingerprint });
+                                self.dirty = true;
+                            }
+                            self.message = "Audio generated".into();
+                        }
+                        Err(e) => {
+                            if e == "Cancelled" {
+                                self.gen_queue.clear();
+                                self.message = "Generation cancelled".into();
+                            } else {
+                                // A failure (credits, key) would repeat for the rest.
+                                self.gen_queue.clear();
+                                self.message = format!("Audio generation failed: {e}");
+                                self.gen_errors.insert(section, e);
+                            }
+                        }
+                    }
+                    self.start_next_generation();
+                }
                 Event::Preview { voice_id, result } => match result {
                     Ok(bytes) => {
                         self.previews.insert(voice_id.clone(), bytes);
@@ -2125,6 +2218,193 @@ impl App {
         }
     }
 
+    // ---------- audio generation ----------
+
+    /// Folder beside the book file where generated audio is saved.
+    fn audio_dir(&self) -> Option<PathBuf> {
+        let p = self.path.as_ref()?;
+        let stem = p.file_stem()?.to_string_lossy().to_string();
+        Some(p.parent()?.join(format!("{stem} audio")))
+    }
+
+    fn section_state(&self, id: NodeId) -> GenState {
+        if let Some(job) = self.gen_active.as_ref().filter(|j| j.section == id) {
+            return GenState::Generating(job.done, job.total);
+        }
+        if self.gen_queue.contains(&id) {
+            return GenState::Queued;
+        }
+        let failed = self.gen_errors.get(&id).cloned();
+        let Some(node) = self.book.find(id) else { return GenState::None(failed) };
+        let Some(rec) = &node.audio else { return GenState::None(failed) };
+        let Some(path) = self.audio_dir().map(|d| d.join(&rec.file)).filter(|p| p.exists()) else {
+            return GenState::None(failed);
+        };
+        let current = audio::section(&self.book, id)
+            .map(|s| audio::fingerprint(&audio::requests(&self.book, &s)))
+            .is_some_and(|fp| fp == rec.fingerprint);
+        if current { GenState::Current(path) } else { GenState::Stale(path, failed) }
+    }
+
+    /// Check everything needed to generate, then ask for confirmation with
+    /// the cost.
+    fn request_generate(&mut self, ids: Vec<NodeId>) {
+        if !self.audio_service_on || self.api_key.trim().is_empty() {
+            self.message = "Connect ElevenLabs first: Settings \u{2192} Audio service.".into();
+            self.settings_open = true;
+            self.settings_focus_audio = true;
+            return;
+        }
+        if self.audio_dir().is_none() {
+            self.message = "Save the book first; audio is saved in a folder next to it.".into();
+            return;
+        }
+        let mut sections = Vec::new();
+        let mut chars = 0;
+        for id in ids {
+            let Some(sec) = audio::section(&self.book, id) else { continue };
+            let reqs = audio::requests(&self.book, &sec);
+            if sec.lines.is_empty() {
+                continue;
+            }
+            if audio::missing_voice(&reqs) {
+                self.message = "Choose a narrator voice in Audio Setup before generating.".into();
+                self.side = Side::AudioSetup;
+                return;
+            }
+            chars += audio::char_count(&reqs);
+            sections.push(id);
+        }
+        if sections.is_empty() {
+            self.message = "Nothing to generate: those sections have no text, or their audio is up to date.".into();
+            return;
+        }
+        self.refresh_audio_cache();
+        let unreviewed = self
+            .audio_cache
+            .as_ref()
+            .map_or(0, |(_, _, f)| f.iter().filter(|(id, _)| sections.contains(id)).count());
+        self.gen_confirm = Some(GenConfirm { sections, chars, unreviewed });
+    }
+
+    fn start_next_generation(&mut self) {
+        if self.gen_active.is_some() {
+            return;
+        }
+        let Some(dir) = self.audio_dir() else {
+            self.gen_queue.clear();
+            return;
+        };
+        let order: Vec<NodeId> = self.book.flatten().into_iter().map(|(id, _, _)| id).collect();
+        while let Some(id) = self.gen_queue.pop_front() {
+            let Some(sec) = audio::section(&self.book, id) else { continue };
+            let reqs = audio::requests(&self.book, &sec);
+            if sec.lines.is_empty() || reqs.is_empty() {
+                continue;
+            }
+            let index = order.iter().position(|o| *o == id).unwrap_or(0);
+            let file = audio::audio_file_name(index, &sec.title);
+            let cancel = Arc::new(AtomicBool::new(false));
+            self.gen_errors.remove(&id);
+            self.gen_active = Some(GenJob {
+                section: id,
+                done: 0,
+                total: reqs.len(),
+                cancel: cancel.clone(),
+                file: file.clone(),
+                fingerprint: audio::fingerprint(&reqs),
+            });
+            self.eleven.generate(self.api_key.trim().to_string(), id, reqs, dir.join(file), cancel);
+            return;
+        }
+    }
+
+    fn cancel_generation(&mut self) {
+        self.gen_queue.clear();
+        if let Some(job) = &self.gen_active {
+            job.cancel.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// Play or stop a section's generated audio.
+    fn toggle_section_audio(&mut self, id: NodeId, path: &std::path::Path) {
+        let key = format!("section:{id}");
+        if self.playing.as_deref() == Some(key.as_str()) {
+            self.player.stop();
+            self.playing = None;
+            return;
+        }
+        match std::fs::read(path).map_err(|e| e.to_string()).and_then(|b| self.player.play(b)) {
+            Ok(()) => self.playing = Some(key),
+            Err(e) => self.message = format!("Could not play {}: {e}", path.display()),
+        }
+    }
+
+    fn reveal(path: &std::path::Path) {
+        #[cfg(target_os = "macos")]
+        let _ = std::process::Command::new("open").arg("-R").arg(path).spawn();
+        #[cfg(not(target_os = "macos"))]
+        if let Some(dir) = path.parent() {
+            let _ = webbrowser_open(dir);
+        }
+    }
+
+    fn generate_confirm_window(&mut self, ctx: &egui::Context) {
+        let Some(c) = &self.gen_confirm else { return };
+        let mut go = false;
+        let mut cancel = false;
+        let n = c.sections.len();
+        let dir = self.audio_dir().map(|d| d.display().to_string()).unwrap_or_default();
+        egui::Modal::new(egui::Id::unique("generate_confirm")).show(ctx, |ui| {
+            ui.set_width(460.0);
+            ui.heading(if n == 1 { "Generate audio for this section?" } else { "Generate audio?" });
+            ui.add_space(6.0);
+            ui.label(format!(
+                "{n} section{} \u{b7} about {} characters. ElevenLabs bills roughly one credit per \
+                 character, so this uses about {} credits.",
+                if n == 1 { "" } else { "s" },
+                fmt_thousands(c.chars),
+                fmt_thousands(c.chars)
+            ));
+            if c.unreviewed > 0 {
+                ui.add_space(4.0);
+                ui.colored_label(
+                    ui.visuals().warn_fg_color,
+                    if c.unreviewed == 1 {
+                        "1 paragraph still has a guessed speaker. Review it first to avoid paying twice.".to_string()
+                    } else {
+                        format!(
+                            "{} paragraphs still have guessed speakers. Review them first to avoid paying twice.",
+                            c.unreviewed
+                        )
+                    },
+                );
+            }
+            ui.add_space(4.0);
+            ui.weak(format!("MP3s are saved in {dir}"));
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if ui.button("Generate").clicked() {
+                    go = true;
+                }
+                if ui.button("Cancel").clicked() {
+                    cancel = true;
+                }
+            });
+        });
+        if go {
+            let c = self.gen_confirm.take().unwrap();
+            for id in c.sections {
+                if !self.gen_queue.contains(&id) {
+                    self.gen_queue.push_back(id);
+                }
+            }
+            self.start_next_generation();
+        } else if cancel || ctx.input(|i| i.key_pressed(Key::Escape)) {
+            self.gen_confirm = None;
+        }
+    }
+
     // ---------- audio view ----------
 
     /// Recompute book-wide attribution only when text, hand-set speakers or
@@ -2189,6 +2469,15 @@ impl App {
         let connected = matches!(self.connection, Connection::Connected(_));
         let narrator_set = !self.book.audio.narrator_voice_id.trim().is_empty();
         let exported = self.last_audio_export.clone();
+        let with_text: Vec<NodeId> = self
+            .book
+            .flatten()
+            .into_iter()
+            .map(|(id, _, _)| id)
+            .filter(|id| self.book.find(*id).is_some_and(|n| !n.body.trim().is_empty()))
+            .collect();
+        let generated = with_text.iter().filter(|id| matches!(self.section_state(**id), GenState::Current(_))).count();
+        let with_text = with_text.len();
 
         #[derive(Clone, Copy)]
         enum Go {
@@ -2232,7 +2521,7 @@ impl App {
                 step(ui, 1, "Connect ElevenLabs", Some(connected), &|ui| {
                     ui.label(
                         "In Settings \u{2192} Audio service, choose ElevenLabs, create a restricted key \
-                         (Voices: Read, plus Text to Speech: Access for step 6) and click Save & check.",
+                         (Voices: Read and Text to Speech: Access) and click Save & check.",
                     );
                     ui.weak("Optional: without it you can still paste voice IDs by hand.");
                     if ui.button("Open Audio service settings").clicked() {
@@ -2289,10 +2578,10 @@ impl App {
                     }
                 });
 
-                step(ui, 5, "Export the audio script", Some(exported.is_some()), &|ui| {
+                step(ui, 5, "Export the script (optional)", None, &|ui| {
                     ui.label(
-                        "Writes script.txt (a readable version to check) and one JSON file per chunk of up to \
-                         2,000 characters, ready for the ElevenLabs Text to Dialogue API.",
+                        "Writes script.txt, a readable version to check or share, and the raw Text to Dialogue \
+                         request files. Not needed to generate audio in Novelist.",
                     );
                     if let Some(d) = &exported {
                         ui.weak(format!("Last exported to {}", d.display()));
@@ -2302,26 +2591,33 @@ impl App {
                     }
                 });
 
-                step(ui, 6, "Generate the audio", None, &|ui| {
+                step(ui, 6, "Generate the audio", Some(generated > 0 && generated == with_text), &|ui| {
+                    ui.label(format!("{generated} of {with_text} sections have up-to-date audio."));
                     ui.label(
-                        "The JSON files are API requests; the ElevenLabs website can't import them. To turn them \
-                         into MP3s, run this in Terminal with a key that has Text to Speech access. It uses credits.",
+                        "In Editor \u{2192} Audio, click Generate audio on a section, or Generate all\u{2026} for \
+                         every section that has none or is out of date. You'll see the cost before anything is \
+                         sent. MP3s are saved in a folder next to your book; play them with \u{25B6} Play.",
                     );
-                    let cmd = Self::generate_command(exported.as_deref());
-                    egui::Frame::group(ui.style()).inner_margin(6.0).show(ui, |ui| {
-                        ui.add(egui::Label::new(egui::RichText::new(&cmd).monospace().small()).wrap());
-                    });
-                    ui.horizontal(|ui| {
-                        if ui.button("Copy command").clicked() {
-                            go.set(Some(Go::Copy));
-                        }
-                        ui.weak("First run: export ELEVENLABS_API_KEY=your-key");
-                    });
-                    ui.add_space(4.0);
                     ui.label(
-                        "Prefer the website? In ElevenLabs Studio, import your manuscript (File \u{2192} Export plain \
-                         text works) and assign voices by hand, using script.txt as your guide.",
+                        "Changing a section's text, speakers, voices or stability marks its audio out of date, \
+                         so you know what to regenerate.",
                     );
+                    if ui.button("Open the Audio review").clicked() {
+                        go.set(Some(Go::Review));
+                    }
+                    egui::CollapsingHeader::new("Prefer Terminal?").id_salt("help_terminal").show(ui, |ui| {
+                        ui.label("After Export, this sends every JSON file to ElevenLabs and saves an MP3 beside it.");
+                        let cmd = Self::generate_command(exported.as_deref());
+                        egui::Frame::group(ui.style()).inner_margin(6.0).show(ui, |ui| {
+                            ui.add(egui::Label::new(egui::RichText::new(&cmd).monospace().small()).wrap());
+                        });
+                        ui.horizontal(|ui| {
+                            if ui.button("Copy command").clicked() {
+                                go.set(Some(Go::Copy));
+                            }
+                            ui.weak("First run: export ELEVENLABS_API_KEY=your-key");
+                        });
+                    });
                 });
             });
 
@@ -2373,6 +2669,8 @@ impl App {
 
         // Mode summary, setup link and export.
         let mut export = false;
+        let mut gen_all = false;
+        let mut stop_all = false;
         let mut setup = false;
         ui.add_space(4.0);
         ui.horizontal_wrapped(|ui| {
@@ -2397,6 +2695,20 @@ impl App {
             if ui.button("? Help").on_hover_text("Step-by-step guide to producing the audiobook").clicked() {
                 self.audio_help_open = true;
             }
+            if self.gen_active.is_some() || !self.gen_queue.is_empty() {
+                let left = self.gen_queue.len() + usize::from(self.gen_active.is_some());
+                ui.spinner();
+                ui.label(format!("Generating \u{b7} {left} section{} left", if left == 1 { "" } else { "s" }));
+                if ui.button("Stop").clicked() {
+                    stop_all = true;
+                }
+            } else if ui
+                .button("Generate all\u{2026}")
+                .on_hover_text("Generate audio for every section that has none or is out of date")
+                .clicked()
+            {
+                gen_all = true;
+            }
             if ui
                 .button("Export\u{2026}")
                 .on_hover_text("Write script.txt and ElevenLabs Text to Dialogue request files to a folder")
@@ -2407,6 +2719,19 @@ impl App {
         });
         if setup {
             self.side = Side::AudioSetup;
+        }
+        if stop_all {
+            self.cancel_generation();
+        }
+        if gen_all {
+            let ids: Vec<NodeId> = self
+                .book
+                .flatten()
+                .into_iter()
+                .map(|(id, _, _)| id)
+                .filter(|id| matches!(self.section_state(*id), GenState::None(_) | GenState::Stale(..)))
+                .collect();
+            self.request_generate(ids);
         }
 
         // Review counter and navigation.
@@ -2469,10 +2794,76 @@ impl App {
         let focus = self.audio_focus.clone();
         let mut scroll = std::mem::take(&mut self.audio_scroll);
         let mut set: Option<(String, Option<Speaker>)> = None;
+        let state = self.section_state(sel);
+        let chars = audio::char_count(&audio::requests(&self.book, &sec));
+        let playing_this = self.playing.as_deref() == Some(format!("section:{sel}").as_str());
+        #[derive(Clone)]
+        enum Act {
+            Generate,
+            Play(PathBuf),
+            Reveal(PathBuf),
+            Cancel,
+        }
+        let mut act: Option<Act> = None;
 
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             ui.set_max_width(ui.available_width().min(860.0));
             ui.heading(&sec.title);
+            if !sec.lines.is_empty() {
+                ui.horizontal_wrapped(|ui| {
+                    let play_label = if playing_this { "\u{25A0} Stop" } else { "\u{25B6} Play" };
+                    let gen_hover = format!("About {} characters (credits)", fmt_thousands(chars));
+                    let err = |ui: &mut egui::Ui, e: &Option<String>| {
+                        if let Some(e) = e {
+                            ui.colored_label(ui.visuals().error_fg_color, format!("\u{2716} {e}"));
+                        }
+                    };
+                    match &state {
+                        GenState::None(e) => {
+                            let label = if e.is_some() { "Try again" } else { "Generate audio" };
+                            if ui.button(label).on_hover_text(gen_hover).clicked() {
+                                act = Some(Act::Generate);
+                            }
+                            err(ui, e);
+                        }
+                        GenState::Queued => {
+                            ui.weak("Queued for generation");
+                            if ui.small_button("Stop").clicked() {
+                                act = Some(Act::Cancel);
+                            }
+                        }
+                        GenState::Generating(done, total) => {
+                            ui.spinner();
+                            ui.label(format!("Generating part {} of {total}\u{2026}", (done + 1).min(*total)));
+                            if ui.small_button("Stop").clicked() {
+                                act = Some(Act::Cancel);
+                            }
+                        }
+                        GenState::Current(p) => {
+                            ui.colored_label(Color32::from_rgb(40, 160, 80), "\u{2714} Audio up to date");
+                            if ui.button(play_label).clicked() {
+                                act = Some(Act::Play(p.clone()));
+                            }
+                            if ui.button("Show in Finder").clicked() {
+                                act = Some(Act::Reveal(p.clone()));
+                            }
+                            if ui.small_button("Regenerate").on_hover_text(gen_hover).clicked() {
+                                act = Some(Act::Generate);
+                            }
+                        }
+                        GenState::Stale(p, e) => {
+                            ui.colored_label(warn, "Out of date: the text, voices or settings changed since.");
+                            if ui.button("Regenerate").on_hover_text(gen_hover).clicked() {
+                                act = Some(Act::Generate);
+                            }
+                            if ui.button(play_label).on_hover_text("Play the old audio").clicked() {
+                                act = Some(Act::Play(p.clone()));
+                            }
+                            err(ui, e);
+                        }
+                    }
+                });
+            }
             ui.add_space(6.0);
             if sec.lines.is_empty() {
                 ui.weak("This section has no text yet.");
@@ -2564,6 +2955,13 @@ impl App {
             }
         });
 
+        match act {
+            Some(Act::Generate) => self.request_generate(vec![sel]),
+            Some(Act::Play(p)) => self.toggle_section_audio(sel, &p),
+            Some(Act::Reveal(p)) => Self::reveal(&p),
+            Some(Act::Cancel) => self.cancel_generation(),
+            None => {}
+        }
         if let Some((para, sp)) = set {
             // Keep Next/Previous in place when a flagged paragraph is fixed.
             if let (Some(k), Some(i)) = (flagged.iter().position(|(id, p)| *id == sel && *p == para), self.audio_flag) {
@@ -3243,6 +3641,7 @@ impl eframe::App for App {
         if self.audio_help_open {
             self.audio_help_window(&ctx);
         }
+        self.generate_confirm_window(&ctx);
         if self.settings_open {
             self.settings_window(&ctx);
         }

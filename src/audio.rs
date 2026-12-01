@@ -403,6 +403,34 @@ pub fn requests(book: &Book, section: &Section) -> Vec<Request> {
     out
 }
 
+/// Characters ElevenLabs will bill for these requests (roughly one credit
+/// each on most plans).
+pub fn char_count(reqs: &[Request]) -> usize {
+    reqs.iter().flat_map(|r| &r.inputs).map(|t| t.text.chars().count()).sum()
+}
+
+/// A stable fingerprint (FNV-1a over the JSON) of everything sent to
+/// ElevenLabs, so generated audio can be marked out of date.
+pub fn fingerprint(reqs: &[Request]) -> String {
+    let json = serde_json::to_string(reqs).unwrap_or_default();
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in json.bytes() {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("{h:016x}")
+}
+
+/// Why these requests can't be sent yet, if anything.
+pub fn missing_voice(reqs: &[Request]) -> bool {
+    reqs.iter().flat_map(|r| &r.inputs).any(|t| t.voice_id.trim().is_empty() || t.voice_id == NARRATOR_PLACEHOLDER)
+}
+
+/// File name for a section's audio, e.g. "003 chapter-3-market-street.mp3".
+pub fn audio_file_name(index: usize, title: &str) -> String {
+    format!("{:03} {}.mp3", index + 1, slug(title))
+}
+
 /// A readable script for review, e.g. `MARA [gravelly]: "Storm's coming."`.
 /// Guessed speakers are marked `(?)`; unattributed lines read `??`.
 pub fn script(book: &Book, sections: &[Section]) -> String {
@@ -640,6 +668,26 @@ mod tests {
         n.body = "\u{201C}Hello.\u{201D}\nShe left.".into();
         n.prune_audio_speakers();
         assert!(n.audio_speakers.is_empty());
+    }
+
+    #[test]
+    fn fingerprint_tracks_text_voice_and_settings() {
+        let (mut b, mara, _) = book("\u{201C}Hi,\u{201D} said Mara.");
+        b.audio.narrator_voice_id = "N".into();
+        let id = b.roots[0].id;
+        let fp = |b: &Book| fingerprint(&requests(b, &section(b, id).unwrap()));
+        let first = fp(&b);
+        assert_eq!(first, fp(&b));
+        b.find_character_mut(mara).unwrap().voice_direction = "warm".into();
+        let second = fp(&b);
+        assert_ne!(first, second);
+        b.audio.stability = crate::model::Stability::Robust;
+        assert_ne!(second, fp(&b));
+        let r = requests(&b, &section(&b, id).unwrap());
+        assert!(!missing_voice(&r));
+        assert_eq!(char_count(&r), r[0].inputs.iter().map(|t| t.text.chars().count()).sum::<usize>());
+        b.audio.narrator_voice_id.clear();
+        assert!(missing_voice(&requests(&b, &section(&b, id).unwrap())));
     }
 
     #[test]
