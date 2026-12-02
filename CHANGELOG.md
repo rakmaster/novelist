@@ -1,0 +1,61 @@
+# Changelog
+
+All notable changes to Wordmill are recorded here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and Wordmill uses
+[Semantic Versioning](https://semver.org/spec/v2.0.0.html). While the version is
+0.x, a minor release (0.3.0) may change things that a later 1.0 would treat as
+breaking.
+
+The `.novel` book format has its own `format_version`, which changes only when
+saved books gain data that older Wordmill versions would lose. It is noted
+below when it changes.
+
+## [Unreleased]
+
+## [0.2.0] - 2026-12-02
+
+The first tagged release, and the first under the Wordmill name.
+
+### Added
+
+- **Audiobook drafts with ElevenLabs.**
+  - Dialogue is attributed to characters automatically, using speech verbs, action beats and the back-and-forth of a conversation. Guesses are highlighted for review, with a one-click Confirm and Next/Previous through the whole book.
+  - Narrator voice, one-narrator or full-cast mode, stability, and a card for each character with voice direction and a searchable voice picker with sample playback.
+  - Generate one section or the whole book, after seeing the character cost. One MP3 per section is saved beside the book and marked out of date when the text, speakers, voices or settings change.
+  - Export a review script and the raw Text to Dialogue request files.
+  - A Help checklist that walks through connecting, casting, reviewing and generating.
+- **Audio-only text**, for when the audiobook should say something differently from the printed book:
+  - Pronunciation and emphasis rules (Find → Say as) for the whole book.
+  - Per-section spoken title, and narrator lines before and after a section, such as `[long pause]`.
+  - An audio version of any paragraph, with tags, emphasis and punctuation. Editing the printed paragraph keeps its audio version but marks it out of date until you keep, edit or discard it.
+- **Edit and Format tabs.** Format previews the ebook on a phone, e-reader or tablet at three text sizes, with page thumbnails, chapters starting on a new screen, and lone first and last lines avoided. A Book style panel sets the body font, chapter headings, scene breaks, first paragraph and justification.
+- **Front matter** pinned above every outline: Cover, Title page and Copyright, with copyright templates that fill in the year, holder, ISBN and edition.
+- **Icon rail** for Text, Characters, Background and Audio setup.
+- **Drag cues** in the outline: a grip handle, a ghost of the dragged row, and a drop line at the right indent.
+- **Page count** in the status bar, alongside the word count, both leaving out the front matter.
+- **Version shown in the app:** About Wordmill (macOS menu), Settings, and the start screen.
+- **Screenshot mode** (`--screenshots <folder>`) that saves the website's feature screenshots from a built-in Don Quixote sample book.
+
+### Changed
+
+- **Renamed from Novelist to Wordmill.** The settings folder moves to `…/Wordmill` on first launch, so your saved ElevenLabs key and recent books carry over. Books keep the `.novel` extension.
+- **New start screen** in the website's style: parchment, ink and rust, with the watercolor splash, New book and Open buttons, and recent books.
+- New books use the `eleven_v4` ElevenLabs model. Existing books keep the model they were saved with.
+- **Book format version 2.** Books now record a `format_version`. A book saved by a newer Wordmill opens without its file path, so Save asks for a new file instead of overwriting it and dropping data this version doesn't understand.
+
+## [0.1.0]
+
+The original app, as Novelist. Not tagged.
+
+### Added
+
+- An outline of parts, chapters and scenes, each holding its own text, with drag-and-drop rearranging, collapsing and automatic chapter numbers.
+- A manuscript editor with bold, italic, underline, headings and lists, and an optional manuscript layout.
+- Character sheets with portraits, and background notes filed by category, with mentions found in the text.
+- An offline spellchecker that knows your character and place names.
+- Book-wide find and replace.
+- Markdown and plain-text import and export.
+
+[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/rakmaster/wordmill/releases/tag/v0.2.0
+[0.1.0]: https://github.com/rakmaster/wordmill/commits/main

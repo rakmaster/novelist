@@ -84,7 +84,16 @@ impl NativeMenu {
         let quit = item("quit", "Quit Wordmill", accel(Code::KeyQ));
         let settings = item("settings", "Settings…", accel(Code::Comma));
         let _ = app_menu.append_items(&[
-            &PredefinedMenuItem::about(Some("Wordmill"), None),
+            &PredefinedMenuItem::about(
+                Some("About Wordmill"),
+                Some(muda::AboutMetadata {
+                    name: Some("Wordmill".into()),
+                    version: Some(crate::VERSION.into()),
+                    comments: Some("Novel-writing software".into()),
+                    website: Some(env!("CARGO_PKG_REPOSITORY").into()),
+                    ..Default::default()
+                }),
+            ),
             &sep(),
             &settings,
             &sep(),
