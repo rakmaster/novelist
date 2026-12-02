@@ -21,11 +21,20 @@ pub enum Shot {
     Background,
     Spellcheck,
     Audio,
+    History,
 }
 
 impl Shot {
-    pub const ALL: [Shot; 7] =
-        [Shot::Edit, Shot::Format, Shot::FrontMatter, Shot::Characters, Shot::Background, Shot::Spellcheck, Shot::Audio];
+    pub const ALL: [Shot; 8] = [
+        Shot::Edit,
+        Shot::Format,
+        Shot::FrontMatter,
+        Shot::Characters,
+        Shot::Background,
+        Shot::Spellcheck,
+        Shot::Audio,
+        Shot::History,
+    ];
 
     pub fn file(self) -> &'static str {
         match self {
@@ -36,6 +45,7 @@ impl Shot {
             Shot::Background => "background",
             Shot::Spellcheck => "spellcheck",
             Shot::Audio => "audio",
+            Shot::History => "history",
         }
     }
 }
@@ -271,6 +281,47 @@ pub fn sample_book() -> (Book, SampleIds) {
     });
 
     (b, SampleIds { mills, quixote, plain })
+}
+
+/// Save the sample book to a temporary folder with two earlier versions, so
+/// the History screen has something to compare. Returns the book file and
+/// the file name of the version to show.
+pub fn sample_history(book: &Book, ids: SampleIds) -> Result<(PathBuf, String), String> {
+    let folder = std::env::temp_dir().join(format!("wordmill-screenshots-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    let path = folder.join("Don Quixote.novel");
+    std::fs::write(&path, serde_json::to_string_pretty(book).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    let dir = crate::versions::dir_for(&path).ok_or("no versions folder")?;
+
+    // The first draft: plainer windmill scene, a letter that was later cut,
+    // and no friars yet.
+    let mut draft = book.clone();
+    let mills = draft.find_mut(ids.mills).unwrap();
+    mills.body = mills
+        .body
+        .replace("Fortune is arranging matters for us better than we could have hoped", "Luck is with us today")
+        .replace("monstrous gaints present themselves", "huge giants stand")
+        .replace(" A slight breeze at this moment sprang up, and the great sails began to move.\n", "\n")
+        .replace("heedless of the cries his squire sent after him", "ignoring his squire");
+    let friars = draft.flatten().into_iter().map(|(id, _, _)| id).find(|id| {
+        draft.find(*id).is_some_and(|n| n.title == "The Friars on the Road")
+    });
+    if let Some(f) = friars {
+        draft.remove(f);
+    }
+    let part_one = draft.roots.iter().find(|n| n.title.starts_with("Part One")).map(|n| n.id);
+    if let Some(letter) = draft.add_child(part_one, "A Letter to Dulcinea") {
+        draft.find_mut(letter).unwrap().body =
+            "That night the knight composed a letter to his lady, which Sancho promised to deliver.".into();
+    }
+    let now = crate::versions::now();
+    let day = 86_400;
+    let first = crate::versions::save_at(&dir, &draft, "First draft", false, now - 9 * day)?;
+    let mut later = book.clone();
+    later.find_mut(ids.mills).unwrap().body = book.find(ids.mills).unwrap().body.replace("gaints", "giants");
+    crate::versions::save_at(&dir, &later, "", true, now - day)?;
+    Ok((path, first.file))
 }
 
 /// A square portrait cut from `bytes` at `[x, y, w, h]`.

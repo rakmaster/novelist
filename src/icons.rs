@@ -13,6 +13,7 @@ pub enum Icon {
     TitlePage,
     Copyright,
     Thumbnails,
+    History,
 }
 
 pub fn paint(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
@@ -83,6 +84,10 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
         Icon::Copyright => {
             p.circle_stroke(at(8.0, 8.0), 6.2 * u, stroke);
             p.add(arc(8.0, 8.0, 2.8, 40.0, 320.0));
+        }
+        Icon::History => {
+            p.circle_stroke(at(8.0, 8.0), 6.2 * u, stroke);
+            p.add(line(&[(8.0, 4.2), (8.0, 8.0), (10.8, 9.6)]));
         }
         Icon::Thumbnails => {
             boxed(1.5, 2.5, 14.5, 13.5, 1.5);

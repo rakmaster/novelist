@@ -30,9 +30,15 @@ The first tagged release, and the first under the Wordmill name.
   - An audio version of any paragraph, with tags, emphasis and punctuation. Editing the printed paragraph keeps its audio version but marks it out of date until you keep, edit or discard it.
 - **Edit and Format tabs.** Format previews the ebook on a phone, e-reader or tablet at three text sizes, with page thumbnails, chapters starting on a new screen, and lone first and last lines avoided. A Book style panel sets the body font, chapter headings, scene breaks, first paragraph and justification.
 - **Front matter** pinned above every outline: Cover, Title page and Copyright, with copyright templates that fill in the year, holder, ISBN and edition.
-- **Icon rail** for Text, Characters, Background and Audio setup.
+- **Icon rail** for Text, Characters, Background, Audio setup and History.
 - **Drag cues** in the outline: a grip handle, a ghost of the dragged row, and a drop line at the right indent.
 - **Page count** in the status bar, alongside the word count, both leaving out the front matter.
+- **History: saved versions of a book.** A clock icon in the rail opens History.
+  - **Save version** keeps the book as it is now under a name you choose, including unsaved changes.
+  - Before the first save of each day, Wordmill keeps the book as it was on disk as an automatic version. The newest 30 automatic versions are kept; named ones are never deleted automatically.
+  - Versions are complete `.novel` files in a `<book> versions` folder beside the book, listed in its `index.json`. Each one opens on its own.
+  - **Compare** any version with the book as it is now, section by section: changed, added since, removed since and moved sections, with word-by-word changes and runs of unchanged paragraphs folded away.
+  - **Restore this section** (or **Put back** for a removed one), **Restore this version** for the whole book (the current book is saved as a version first, and Undo works), **Open as a copy**, **Rename** and **Delete**.
 - **Version shown in the app:** About Wordmill (macOS menu), Settings, and the start screen.
 - **Screenshot mode** (`--screenshots <folder>`) that saves the website's feature screenshots from a built-in Don Quixote sample book.
 
