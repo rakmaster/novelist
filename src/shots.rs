@@ -5,7 +5,7 @@
 //! user's recent files or settings.
 
 use crate::elevenlabs::Voice;
-use crate::model::{Book, CopyrightTemplate, NodeId, NodeKind, Stability, VoiceMode};
+use crate::model::{AudioEdit, AudioRule, Book, CopyrightTemplate, NodeId, NodeKind, Stability, VoiceMode};
 use eframe::egui;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -262,6 +262,13 @@ pub fn sample_book() -> (Book, SampleIds) {
     b.audio.narrator_voice_id = "voice-elena".into();
     b.audio.mode = VoiceMode::Cast;
     b.audio.stability = Stability::Natural;
+    b.audio.rules = vec![AudioRule { find: "Quixote".into(), say: "Kee-HO-tay".into(), ..AudioRule::default() }];
+    let n = b.find_mut(mills).unwrap();
+    n.audio_section.before = "[long pause]".into();
+    n.audio_edits.push(AudioEdit {
+        printed: "\u{201C}What giants?\u{201D} asked Sancho Panza.".into(),
+        spoken: "[confused] \u{201C}What\u{2026} giants?\u{201D} asked Sancho Panza.".into(),
+    });
 
     (b, SampleIds { mills, quixote, plain })
 }
@@ -307,5 +314,7 @@ mod tests {
         let mills = secs.iter().find(|s| s.id == ids.mills).unwrap();
         let s = crate::audio::stats(std::slice::from_ref(mills));
         assert!(s.dialogue > 10 && s.guessed >= 1, "{s:?}");
+        let n = b.find(ids.mills).unwrap();
+        assert!(n.body.lines().any(|l| l.trim() == n.audio_edits[0].printed), "rewrite must match a paragraph");
     }
 }
