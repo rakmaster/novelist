@@ -317,6 +317,16 @@ pub fn body_editor(
         .layouter(&mut layouter)
         .show(ui);
 
+    // Screenshot mode asks where the first misspelled word is drawn.
+    if let Some(spell) = spell
+        && ui.ctx().data(|d| d.get_temp::<bool>(Id::unique(crate::shots::SPELL_PROBE))).unwrap_or(false)
+        && let Some(r) = spell.misspellings(&node.body).first()
+    {
+        let c = CCursor::new(byte_to_char(&node.body, r.start) + 1);
+        let rect = out.galley.pos_from_cursor(c).translate(out.galley_pos.to_vec2());
+        ui.ctx().data_mut(|d| d.insert_temp(Id::unique(crate::shots::SPELL_POS), rect.center()));
+    }
+
     let menu_id = id.with("spell_menu");
     let menu_open = out.response.context_menu_opened();
     let mut menu_range = None;

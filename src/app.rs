@@ -11,6 +11,7 @@ use crate::model::{
     Speaker, Stability, VoiceMode,
 };
 use crate::search::{self, Match, Query};
+use crate::shots::{self, Inject, Shot, Shots};
 use crate::spell::SpellChecker;
 use eframe::egui::{self, Align, Align2, Color32, FontFamily, FontId, Key, Sense, Stroke, vec2};
 use std::collections::HashMap;
@@ -317,16 +318,18 @@ pub struct App {
     splash_texture: Option<egui::TextureHandle>,
     #[cfg(target_os = "macos")]
     native_menu: Option<NativeMenu>,
+    /// Screenshot mode for the website (`--screenshots <dir>`).
+    shots: Option<Shots>,
 }
 
 impl App {
-    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+    pub fn new(cc: &eframe::CreationContext<'_>, shots_dir: Option<PathBuf>) -> Self {
         editor::install_fonts(&cc.egui_ctx);
         crate::theme::apply(&cc.egui_ctx);
         let book = Book::default();
         let selected = book.roots.first().map(|n| n.id);
         let (api_key, key_source) = elevenlabs::load_key();
-        Self {
+        let mut app = Self {
             spell: SpellChecker::new(&book.custom_words),
             book,
             path: None,
@@ -401,7 +404,128 @@ impl App {
             splash_texture: load_splash_texture(&cc.egui_ctx),
             #[cfg(target_os = "macos")]
             native_menu: None,
+            shots: None,
+        };
+        if let Some(dir) = shots_dir {
+            app.start_shots(&cc.egui_ctx, dir);
         }
+        app
+    }
+
+    // ---------- screenshot mode ----------
+
+    /// Open the sample book with a stand-in ElevenLabs account, in light mode.
+    fn start_shots(&mut self, ctx: &egui::Context, dir: PathBuf) {
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            eprintln!("Cannot create {}: {e}", dir.display());
+            std::process::exit(1);
+        }
+        let (book, ids) = shots::sample_book();
+        self.load_book(book, None);
+        self.voices = shots::sample_voices();
+        self.connection = Connection::Connected(self.voices.len());
+        self.api_key = "sample".into();
+        self.audio_service_on = true;
+        self.voices_tried = true;
+        self.font_size = 17.0;
+        ctx.set_theme(egui::ThemePreference::Light);
+        ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(vec2(1280.0, 820.0)));
+        self.shots = Some(Shots::new(dir, ids));
+    }
+
+    fn setup_shot(&mut self, shot: Shot, ids: shots::SampleIds) {
+        self.tab = Tab::Edit;
+        self.side = Side::Text;
+        self.front = None;
+        self.selected = Some(ids.mills);
+        self.spell_open = false;
+        self.message.clear();
+        match shot {
+            Shot::Edit | Shot::Spellcheck => {}
+            Shot::Format => {
+                self.tab = Tab::Format;
+                self.format_device = pages::Device::Ereader;
+                self.format_thumbs = true;
+            }
+            Shot::FrontMatter => self.front = Some(Front::Copyright),
+            Shot::Characters => {
+                self.side = Side::Characters;
+                self.selected_char = Some(ids.quixote);
+            }
+            Shot::Background => {
+                self.side = Side::World;
+                self.selected_world = Some(ids.plain);
+            }
+            Shot::Audio => {
+                self.side = Side::Audio;
+                self.audio_page = AudioPage::Review;
+            }
+        }
+    }
+
+    /// One frame of screenshot mode: set up each screen, let it settle,
+    /// capture it, then move on; close the window when all are saved.
+    fn drive_shots(&mut self, ctx: &egui::Context) {
+        let Some(mut sh) = self.shots.take() else { return };
+        ctx.request_repaint();
+        let finished = sh.capture.as_ref().and_then(|c| c.lock().ok()?.take());
+        if let Some(result) = finished {
+            match result {
+                Ok(path) => {
+                    eprintln!("Saved {}", path.display());
+                    sh.saved.push(path);
+                }
+                Err(e) => eprintln!("Screenshot failed: {e}"),
+            }
+            sh.capture = None;
+            sh.step += 1;
+            sh.frame = 0;
+            ctx.data_mut(|d| d.remove_temp::<bool>(egui::Id::unique(shots::SPELL_PROBE)));
+            egui::Popup::close_all(ctx);
+        }
+        match sh.current() {
+            None if sh.capture.is_none() => {
+                eprintln!("{} screenshots saved in {}", sh.saved.len(), sh.dir.display());
+                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                self.allow_close = true;
+            }
+            Some(shot) if sh.capture.is_none() => {
+                if sh.frame == 0 {
+                    self.setup_shot(shot, sh.ids);
+                }
+                if shot == Shot::Format && sh.frame == 6 {
+                    if let Some((_, layout)) = &self.format_cache {
+                        self.format_jump = layout.pages.iter().position(|p| p.section == Some(sh.ids.mills));
+                    }
+                }
+                if shot == Shot::Spellcheck {
+                    if sh.frame == 4 {
+                        ctx.data_mut(|d| d.insert_temp(egui::Id::unique(shots::SPELL_PROBE), true));
+                    }
+                    if sh.frame == 8 {
+                        match ctx.data(|d| d.get_temp::<egui::Pos2>(egui::Id::unique(shots::SPELL_POS))) {
+                            Some(pos) => sh.inject = Some(Inject::Press(pos)),
+                            None => eprintln!("No misspelled word on screen to right-click"),
+                        }
+                    }
+                }
+                if sh.frame >= shots::SETTLE {
+                    let slot = std::sync::Arc::new(std::sync::Mutex::new(None));
+                    let out = slot.clone();
+                    let path = sh.dir.join(format!("{}.png", shot.file()));
+                    ctx.request_screenshot(move |img| {
+                        let r = shots::save_png(&img, &path).map(|()| path);
+                        if let Ok(mut o) = out.lock() {
+                            *o = Some(r);
+                        }
+                    });
+                    sh.capture = Some(slot);
+                }
+                sh.frame += 1;
+            }
+            _ => {}
+        }
+        self.shots = Some(sh);
     }
 
     // ---------- document / file handling ----------
@@ -4183,8 +4307,40 @@ mod launcher_style {
 }
 
 impl eframe::App for App {
+    /// In screenshot mode, keep the real pointer out so nothing is hovered,
+    /// and feed in the right-click that opens the spelling menu.
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw: &mut egui::RawInput) {
+        let Some(sh) = &mut self.shots else { return };
+        raw.events.retain(|e| {
+            !matches!(
+                e,
+                egui::Event::PointerMoved(_)
+                    | egui::Event::PointerButton { .. }
+                    | egui::Event::MouseWheel { .. }
+                    | egui::Event::MouseMoved(_)
+                    | egui::Event::Key { .. }
+            )
+        });
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        match sh.inject.take() {
+            Some(Inject::Press(pos)) => {
+                raw.events.push(egui::Event::PointerMoved(pos));
+                raw.events.push(button(pos, true));
+                sh.inject = Some(Inject::Release(pos));
+            }
+            Some(Inject::Release(pos)) => raw.events.push(button(pos, false)),
+            None => {}
+        }
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        self.drive_shots(&ctx);
         let mut fmt: Option<FormatCmd> = None;
 
         #[cfg(target_os = "macos")]
