@@ -238,7 +238,7 @@ impl Stability {
 }
 
 fn default_audio_model() -> String {
-    "eleven_v3".into()
+    "eleven_v4".into()
 }
 
 /// Book-level settings for ElevenLabs audio-script export.

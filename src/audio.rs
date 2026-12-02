@@ -888,7 +888,7 @@ mod tests {
         let r = requests(&b, &secs[0]);
         let voices: Vec<_> = r[0].inputs.iter().map(|t| t.voice_id.as_str()).collect();
         assert_eq!(voices, ["NARR", "MARA", "NARR"]);
-        assert_eq!(r[0].model_id, "eleven_v3");
+        assert_eq!(r[0].model_id, "eleven_v4");
         assert_eq!(r[0].settings.stability, 0.5);
 
         b.audio.stability = crate::model::Stability::Creative;
