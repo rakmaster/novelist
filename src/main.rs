@@ -17,6 +17,9 @@ mod spell;
 mod templates;
 mod theme;
 
+/// The app version, from `Cargo.toml`. Release tags are `v` + this.
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()

@@ -2671,6 +2671,8 @@ impl App {
             .vscroll(true)
             .max_height(640.0)
             .show(ctx, |ui| {
+                ui.weak(format!("Wordmill {}", crate::VERSION));
+                ui.add_space(4.0);
                 ui.heading("Editor");
                 ui.add(egui::Slider::new(&mut self.font_size, 12.0..=36.0).text("Font size"));
                 ui.checkbox(&mut self.manuscript_format, "Manuscript layout")
@@ -4389,6 +4391,13 @@ impl App {
         let screen = ui.max_rect();
         let painter = ui.painter().clone();
         painter.rect_filled(screen, 0.0, PAPER);
+        painter.text(
+            screen.left_bottom() + vec2(16.0, -12.0),
+            Align2::LEFT_BOTTOM,
+            format!("Version {}", crate::VERSION),
+            FontId::proportional(11.0),
+            INK_SOFT,
+        );
 
         // Two columns like the site's hero; the image is dropped when narrow.
         let pad = (screen.width() * 0.05).clamp(28.0, 72.0);

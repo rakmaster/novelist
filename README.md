@@ -39,6 +39,22 @@ cargo run --release -- --screenshots ../../Projects/LaravelRust/example-app/publ
 
 Opens a sample book (adapted from the windmill chapter of *Don Quixote*, Ormsby's public-domain translation), steps through the Edit, Format, Copyright, Characters, Background, spelling menu and Audio review screens at 1280×820 in light mode, saves one PNG per screen into the folder, and quits. It doesn't touch your settings, recent files or ElevenLabs account. The sample is in `src/shots.rs`. Images are saved at the display's pixel density, so they come out at 2× on a Retina screen.
 
+## Releases
+
+The version lives in `Cargo.toml` and is shown in About Wordmill, Settings and the start screen. Changes are recorded in [CHANGELOG.md](CHANGELOG.md) under `## [Unreleased]` as they land.
+
+To release:
+
+1. On a branch, change `version` in `Cargo.toml`, rename `## [Unreleased]` in `CHANGELOG.md` to `## [x.y.z] - YYYY-MM-DD`, add a fresh `## [Unreleased]` above it, and update the links at the bottom. `cargo test` checks the changelog has the new section.
+2. Merge that to `main`, then tag it:
+   ```sh
+   git switch main && git pull
+   git tag v0.3.0 && git push origin v0.3.0
+   ```
+3. The Release workflow checks the tag matches `Cargo.toml`, runs the tests, builds a universal `Wordmill.app`, and opens a **draft** GitHub release with the changelog notes and `Wordmill-x.y.z-macos.zip`. Check the draft, then publish it.
+
+`scripts/package-macos.sh` builds the same zip locally into `dist/`. The app isn't code-signed yet, so the first launch needs right-click → Open.
+
 ## Keyboard shortcuts
 
 | Shortcut | Action |
