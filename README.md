@@ -19,6 +19,7 @@ A desktop novel-writing app built in Rust with [egui](https://github.com/emilk/e
 - **Review and generate** — shows each section as it will be spoken. Dialogue is attributed automatically (speech verbs, action beats, then back-and-forth); guesses are highlighted with a one-click ✔ Confirm, Next/Previous steps through them book-wide, and a dropdown fixes any line's speaker. **Generate audio** sends a section (or **Generate all…**) to ElevenLabs Text to Dialogue after showing the character/credit cost, saves one MP3 per section in a `<book> audio` folder beside the book, plays it in the app, and marks it out of date when the text, speakers, voices or stability change. Export still writes a review script plus the raw request files.
 - **Audio text** — the audiobook can say things differently from the printed book, and it's all saved in the one `.novel` file. Hover a paragraph in Review and choose **Edit for audio** to write how it should be performed: audio tags like `[whispers]`, "quotes" or CAPS for emphasis, extra punctuation for beats. Speakers still come from the printed text; if the dialogue in your version doesn't line up with the printed paragraph, the narrator reads all of it and Review says so. If you later edit the printed paragraph, its audio version is kept but marked out of date (with the old text, and **Keep audio version**, **Edit** or **Discard**) and counts as something to review; audio versions of deleted paragraphs are listed at the end of the section. **Section audio**, under each section's heading, sets a spoken title and narrator lines before and after the section (e.g. `[long pause]`).
 - **File format** — `.novel` files record their format version. A book saved by a newer Wordmill opens with a warning, and saving asks for a new file so nothing the older app doesn't understand is lost.
+- **History** — the clock icon in the rail. Save a named version of the book at any time; Wordmill also keeps the book as it was before the first save of each day (the newest 30 of those). Versions are complete `.novel` files in a `<book> versions` folder next to the book. Pick one to compare it with the book now, section by section with word-level changes, then restore a section, put back a removed one, restore the whole version, or open it as a copy.
 - **Settings** — editor font size, manuscript layout (double-spaced, first-line indent), theme, and the audio service.
 - **Native macOS menus** — File, Edit, and Settings… (⌘,) live in the Apple menu bar; in-window menus on other platforms.
 
@@ -83,6 +84,7 @@ src/
   icons.rs       line icons for the rail and outline, drawn with the painter
   format.rs      markdown/inline format parsing and serialization
   import.rs      markdown/plain-text outline import
+  versions.rs    saved versions: storage, automatic versions, compare and restore
   shots.rs       website screenshot mode and its sample book
   search.rs      find/replace and mention detection
   spell.rs       dictionary spellcheck, possessive handling

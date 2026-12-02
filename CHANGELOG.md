@@ -12,6 +12,15 @@ below when it changes.
 
 ## [Unreleased]
 
+### Added
+
+- **History: saved versions of a book.** A clock icon in the rail opens History.
+  - **Save version** keeps the book as it is now under a name you choose, including unsaved changes.
+  - Before the first save of each day, Wordmill keeps the book as it was on disk as an automatic version. The newest 30 automatic versions are kept; named ones are never deleted automatically.
+  - Versions are complete `.novel` files in a `<book> versions` folder beside the book, listed in its `index.json`. Each one opens on its own.
+  - **Compare** any version with the book as it is now, section by section: changed, added since, removed since and moved sections, with word-by-word changes and runs of unchanged paragraphs folded away.
+  - **Restore this section** (or **Put back** for a removed one), **Restore this version** for the whole book (the current book is saved as a version first, and Undo works), **Open as a copy**, **Rename** and **Delete**.
+
 ## [0.2.0] - 2026-12-02
 
 The first tagged release, and the first under the Wordmill name.

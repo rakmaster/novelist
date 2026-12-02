@@ -746,6 +746,33 @@ impl Book {
         Some(id)
     }
 
+    /// Keep new ids above any `other` has used, so sections created after a
+    /// restore never reuse an id that meant a different section before.
+    pub fn keep_ids_after(&mut self, other: &Book) {
+        self.next_id = self.next_id.max(other.next_id);
+    }
+
+    /// Put an existing node back into the outline under `parent` (top level
+    /// when `None`), directly after the sibling `after`, or first when `after`
+    /// is `None` or not a sibling. Used to restore a section from a saved
+    /// version; the node keeps its id, which must not be in the book.
+    pub fn insert_node(&mut self, parent: Option<NodeId>, after: Option<NodeId>, node: Node) -> bool {
+        if self.find(node.id).is_some() {
+            return false;
+        }
+        self.next_id = self.next_id.max(node.id + 1);
+        let list = match parent {
+            None => &mut self.roots,
+            Some(p) => match self.find_mut(p) {
+                Some(n) => &mut n.children,
+                None => return false,
+            },
+        };
+        let at = after.and_then(|a| list.iter().position(|n| n.id == a)).map_or(0, |i| i + 1);
+        list.insert(at, node);
+        true
+    }
+
     /// Insert a new item directly after `id`, at the same level.
     pub fn add_sibling_after(&mut self, id: NodeId, title: &str) -> Option<NodeId> {
         let path = self.path_of(id)?;

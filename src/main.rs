@@ -16,6 +16,7 @@ mod shots;
 mod spell;
 mod templates;
 mod theme;
+mod versions;
 
 /// The app version, from `Cargo.toml`. Release tags are `v` + this.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
