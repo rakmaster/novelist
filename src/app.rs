@@ -1,4 +1,5 @@
 use crate::audio;
+use crate::autosave;
 use crate::elevenlabs::{self, Event, KeySource, Voice};
 use crate::editor::{self, Env, FormatCmd, SpellAction};
 use crate::format;
@@ -317,6 +318,9 @@ pub struct App {
     fmt_focus: Option<egui::Id>,
     pending: Option<Pending>,
     allow_close: bool,
+    autosave: autosave::Timer,
+    /// Whether the window had focus last frame, to save when it loses it.
+    was_focused: bool,
     message: String,
     last_title: String,
     launcher: bool,
@@ -429,6 +433,8 @@ impl App {
             fmt_focus: None,
             pending: None,
             allow_close: false,
+            autosave: autosave::Timer::default(),
+            was_focused: true,
             message: String::new(),
             last_title: String::new(),
             launcher: true,
@@ -586,6 +592,7 @@ impl App {
         self.book = book;
         self.path = path;
         self.dirty = false;
+        self.autosave.reset();
         self.undo.clear();
         self.last_focus = None;
         self.fmt_focus = None;
@@ -599,6 +606,8 @@ impl App {
     }
 
     fn save(&mut self, force_dialog: bool) -> bool {
+        // Only here, not on autosave: a paragraph being edited would lose its
+        // hand-set speaker if pruned mid-edit...
         for (id, _, _) in self.book.flatten() {
             if let Some(n) = self.book.find_mut(id) {
                 n.prune_audio_speakers();
@@ -615,6 +624,42 @@ impl App {
                 None => return false,
             },
         };
+        let saved = self.write_book(path.clone(), false);
+        if saved {
+            crate::recents::push(&mut self.recents, path);
+        }
+        saved
+    }
+
+    /// Save a book that already has a file, without asking anything. Untitled
+    /// books, and books from a newer Wordmill (opened without a path), still
+    /// wait for Save.
+    fn save_automatically(&mut self) -> bool {
+        match self.path.clone() {
+            Some(path) if self.shots.is_none() => self.write_book(path, true),
+            _ => false,
+        }
+    }
+
+    /// Save a few seconds after the book changes, and whenever the window
+    /// loses focus.
+    fn autosave(&mut self, ctx: &egui::Context) {
+        let (now, focused) = ctx.input(|i| (i.time, i.viewport().focused.unwrap_or(true)));
+        let lost_focus = self.was_focused && !focused;
+        self.was_focused = focused;
+        let can_save = self.path.is_some() && self.shots.is_none();
+        match self.autosave.tick(self.dirty && can_save, now, lost_focus) {
+            Ok(true) => {
+                if !self.save_automatically() {
+                    self.autosave.failed(now);
+                }
+            }
+            Ok(false) => {}
+            Err(wait) => ctx.request_repaint_after_secs(wait as f32),
+        }
+    }
+
+    fn write_book(&mut self, path: PathBuf, automatic: bool) -> bool {
         // Before the first save of the day, keep the file as it was.
         let auto_note = if self.path.as_ref() == Some(&path) {
             match versions::auto_before_save(&path, versions::now()) {
@@ -634,14 +679,20 @@ impl App {
         self.book.format_version = crate::model::FORMAT_VERSION;
         match serde_json::to_string_pretty(&self.book)
             .map_err(|e| e.to_string())
-            .and_then(|s| std::fs::write(&path, s).map_err(|e| e.to_string()))
+            .and_then(|s| autosave::write_atomically(&path, &s).map_err(|e| e.to_string()))
         {
             Ok(()) => {
-                self.path = Some(path.clone());
+                self.path = Some(path);
                 self.dirty = false;
-                self.message = format!("Saved{auto_note}");
-                crate::recents::push(&mut self.recents, path);
+                let saved = if automatic { "Saved automatically" } else { "Saved" };
+                self.message = format!("{saved}{auto_note}");
                 true
+            }
+            Err(e) if automatic => {
+                self.message = format!(
+                    "Couldn\u{2019}t save automatically: {e}. Your changes are still here; use Save to try again."
+                );
+                false
             }
             Err(e) => {
                 self.message = format!("Save failed: {e}");
@@ -706,6 +757,9 @@ impl App {
     }
 
     fn request(&mut self, ctx: &egui::Context, action: Pending) {
+        if self.dirty {
+            self.save_automatically();
+        }
         if self.dirty {
             self.pending = Some(action);
         } else {
@@ -5278,7 +5332,12 @@ impl eframe::App for App {
             fmt = Some(FormatCmd::Underline);
         }
 
-        if ctx.input(|i| i.viewport().close_requested()) && self.dirty && !self.allow_close {
+        self.autosave(&ctx);
+        if ctx.input(|i| i.viewport().close_requested())
+            && self.dirty
+            && !self.allow_close
+            && !self.save_automatically()
+        {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.pending = Some(Pending::Quit);
         }
