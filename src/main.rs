@@ -1,5 +1,6 @@
 mod app;
 mod audio;
+mod autosave;
 mod editor;
 mod elevenlabs;
 mod format;

@@ -12,6 +12,18 @@ below when it changes.
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-02
+
+### Added
+
+- **Autosave.** A book that already has a file is saved automatically 10 seconds after it changes, and straight away when you switch to another app. Quitting, opening another book or starting a new one saves it too, instead of asking. Untitled books, and books opened from a newer Wordmill, still wait for Save.
+- If an automatic save fails, the status bar says so, your changes stay open, and Wordmill tries again a minute later.
+
+### Changed
+
+- Books are written to a temporary file beside the book and then renamed into place, so a crash or power cut during a save can't leave a half-written book.
+- History's automatic daily version still keeps the book as it was before the first save of each day, whether that save was automatic or not.
+
 ## [0.2.0] - 2026-12-02
 
 The first tagged release, and the first under the Wordmill name.
@@ -62,6 +74,7 @@ The original app, as Novelist. Not tagged.
 - Book-wide find and replace.
 - Markdown and plain-text import and export.
 
-[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/rakmaster/wordmill/compare/v0.2.0...v0.3.1
 [0.2.0]: https://github.com/rakmaster/wordmill/releases/tag/v0.2.0
 [0.1.0]: https://github.com/rakmaster/wordmill/commits/main
