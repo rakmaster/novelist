@@ -3961,154 +3961,155 @@ impl App {
         }
     }
 
+    /// The start screen, styled like the Wordmill website: parchment paper,
+    /// ink text, rust accents, Crimson Text headings and the watercolor splash
+    /// on a tilted paper card.
     fn launcher_ui(&mut self, ui: &mut egui::Ui) {
-        const SIDEBAR_W: f32 = 240.0;
-        const MENU_X: f32 = 40.0;
-        const MARGIN: f32 = 34.0;
-        let white = Color32::from_rgb(245, 245, 245);
-        let dim = Color32::from_rgb(130, 130, 130);
+        use launcher_style::*;
 
-        let screen_rect = ui.max_rect();
+        let screen = ui.max_rect();
         let painter = ui.painter().clone();
-        painter.rect_filled(screen_rect, 0.0, Color32::BLACK);
+        painter.rect_filled(screen, 0.0, PAPER);
 
-        // Splash image fills the area right of the sidebar, cropped to cover.
-        let image_rect = egui::Rect::from_min_max(
-            egui::pos2(screen_rect.left() + SIDEBAR_W + 6.0, screen_rect.top() + MARGIN),
-            egui::pos2(screen_rect.right() - 18.0, screen_rect.bottom() - 20.0),
-        );
-        if let Some(tex) = &self.splash_texture
-            && image_rect.width() > 0.0
-            && image_rect.height() > 0.0
-        {
-            let area_aspect = image_rect.width() / image_rect.height();
+        // Two columns like the site's hero; the image is dropped when narrow.
+        let pad = (screen.width() * 0.05).clamp(28.0, 72.0);
+        let content = screen.shrink2(vec2(pad, pad * 0.8));
+        let wide = content.width() >= 720.0;
+        let text_w = if wide { (content.width() * 0.46).clamp(300.0, 460.0) } else { content.width() };
+        let text_rect = egui::Rect::from_min_size(content.min, vec2(text_w, content.height()));
+
+        if wide && let Some(tex) = &self.splash_texture {
+            let gap = (content.width() * 0.06).max(32.0);
+            let area = egui::Rect::from_min_max(egui::pos2(text_rect.right() + gap, content.top()), content.max);
+            // Contain, not cover: the title is painted into the artwork.
             let [iw, ih] = tex.size();
-            let img_aspect = iw as f32 / ih as f32;
-            let uv = if img_aspect > area_aspect {
-                let w = area_aspect / img_aspect;
-                let x = (1.0 - w) / 2.0;
-                egui::Rect::from_min_max(egui::pos2(x, 0.0), egui::pos2(x + w, 1.0))
-            } else {
-                let h = img_aspect / area_aspect;
-                let y = (1.0 - h) / 2.0;
-                egui::Rect::from_min_max(egui::pos2(0.0, y), egui::pos2(1.0, y + h))
-            };
-            painter.image(tex.id(), image_rect, uv, Color32::WHITE);
+            let aspect = iw as f32 / ih as f32;
+            let side_h = area.height().min(area.width() / aspect);
+            let size = vec2(side_h * aspect, side_h) * 0.94;
+            let img = egui::Rect::from_center_size(area.center(), size);
+
+            // Paper card behind the image, turned 2° anticlockwise.
+            let card = img.expand(12.0);
+            let (s, c) = (-2.0_f32).to_radians().sin_cos();
+            let center = card.center();
+            let corners = [card.left_top(), card.right_top(), card.right_bottom(), card.left_bottom()].map(|p| {
+                let d = p - center;
+                center + vec2(d.x * c - d.y * s, d.x * s + d.y * c)
+            });
+            painter.add(egui::Shape::convex_polygon(corners.to_vec(), PAPER_DEEP, Stroke::NONE));
+            painter.add(
+                egui::epaint::Shadow { offset: [0, 20], blur: 48, spread: 0, color: INK.gamma_multiply(0.30) }
+                    .as_shape(img, 2),
+            );
+            painter.image(
+                tex.id(),
+                img,
+                egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                Color32::WHITE,
+            );
         }
 
-        // Left sidebar menu
-        let sidebar = egui::Rect::from_min_max(
-            egui::pos2(screen_rect.left() + MENU_X, screen_rect.top() + MARGIN),
-            egui::pos2(screen_rect.left() + SIDEBAR_W, screen_rect.bottom() - 20.0),
-        );
-        let menu_font = FontId::new(13.0, FontFamily::Name(editor::SANS_BOLD.into()));
         let mut new_clicked = false;
         let mut open_clicked = false;
         let mut to_open: Option<PathBuf> = None;
         let mut to_remove: Option<PathBuf> = None;
 
-        ui.scope_builder(egui::UiBuilder::new().max_rect(sidebar), |ui| {
+        ui.scope_builder(egui::UiBuilder::new().max_rect(text_rect), |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
+            ui.visuals_mut().override_text_color = Some(INK);
 
-            let menu_item = |ui: &mut egui::Ui, text: &str| -> bool {
-                let resp = ui.add(
-                    egui::Label::new(egui::RichText::new(text).font(menu_font.clone()).color(white))
-                        .sense(Sense::click()),
-                );
-                let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-                if resp.hovered() {
-                    ui.painter().hline(
-                        resp.rect.x_range(),
-                        resp.rect.bottom() + 1.0,
-                        Stroke::new(1.0, white),
-                    );
-                }
-                ui.add_space(16.0);
-                resp.clicked()
-            };
+            ui.add_space((text_rect.height() * 0.08).min(48.0));
+            ui.label(eyebrow("Novel-writing software", RUST));
+            ui.add_space(14.0);
+            ui.add(
+                egui::Label::new(
+                    egui::RichText::new("Write the whole book in one quiet window.")
+                        .font(FontId::new(40.0, FontFamily::Name(editor::SERIF_BOLD.into())))
+                        .line_height(Some(42.0))
+                        .color(INK),
+                )
+                .wrap(),
+            );
+            ui.add_space(26.0);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 12.0;
+                new_clicked = pill(ui, "New book", true).clicked();
+                open_clicked = pill(ui, "Open\u{2026}", false).clicked();
+            });
 
-            new_clicked = menu_item(ui, "New");
-            open_clicked = menu_item(ui, "Open...");
-
-            ui.label(egui::RichText::new("Recent").font(menu_font.clone()).color(white));
+            ui.add_space(40.0);
+            ui.label(eyebrow("Recent", RUST));
+            ui.add_space(10.0);
+            let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+            ui.painter().rect_filled(line, 0.0, INK.gamma_multiply(0.12));
             ui.add_space(8.0);
-            let (line, _) = ui.allocate_exact_size(vec2(ui.available_width(), 2.0), Sense::hover());
-            ui.painter().rect_filled(line, 0.0, white);
-            ui.add_space(12.0);
 
             if !self.launcher_error.is_empty() {
-                ui.label(
-                    egui::RichText::new(&self.launcher_error)
-                        .small()
-                        .color(Color32::LIGHT_RED),
-                );
-                ui.add_space(10.0);
+                ui.add_space(4.0);
+                ui.label(egui::RichText::new(&self.launcher_error).size(12.0).color(RUST_DEEP));
+                ui.add_space(8.0);
             }
 
             if self.recents.is_empty() {
-                ui.label(egui::RichText::new("No recent projects").small().color(dim));
+                ui.add_space(6.0);
+                ui.label(egui::RichText::new("Books you open will appear here.").size(13.0).color(INK_SOFT));
                 return;
             }
 
-            egui::ScrollArea::vertical()
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    for path in &self.recents {
-                        let name = path
-                            .file_stem()
-                            .and_then(|s| s.to_str())
-                            .unwrap_or("Untitled")
-                            .to_string();
-                        let dir = path
-                            .parent()
-                            .map(|p| p.display().to_string())
-                            .unwrap_or_default();
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                for path in &self.recents {
+                    let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Untitled").to_string();
+                    let dir = path.parent().map(|p| p.display().to_string()).unwrap_or_default();
 
-                        let row = ui.scope(|ui| {
-                            let name_resp = ui.add(
-                                egui::Label::new(
-                                    egui::RichText::new(&name).font(menu_font.clone()).color(white),
-                                )
-                                .truncate()
-                                .sense(Sense::click()),
-                            );
-                            ui.add(
-                                egui::Label::new(egui::RichText::new(&dir).small().color(dim))
-                                    .truncate(),
-                            );
-                            name_resp
-                        });
-                        let row_rect = row.response.rect;
-                        let hovered = ui.rect_contains_pointer(row_rect);
-                        let name_resp = row.inner.on_hover_text(path.display().to_string());
-                        if name_resp.clicked() {
-                            to_open = Some(path.clone());
-                        }
-                        if hovered {
-                            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                            // Remove button at the right edge of the row
-                            let x_rect = egui::Rect::from_center_size(
-                                egui::pos2(row_rect.right() - 8.0, row_rect.top() + 9.0),
-                                vec2(16.0, 16.0),
-                            );
-                            let x_resp = ui
-                                .interact(x_rect, ui.scope_id().with(("rm", path)), Sense::click())
-                                .on_hover_text("Remove from list");
-                            ui.painter().text(
-                                x_rect.center(),
-                                Align2::CENTER_CENTER,
-                                "×",
-                                FontId::proportional(14.0),
-                                if x_resp.hovered() { white } else { dim },
-                            );
-                            if x_resp.clicked() {
-                                to_remove = Some(path.clone());
-                                to_open = None;
-                            }
-                        }
-                        ui.add_space(12.0);
+                    let row_w = ui.available_width();
+                    let (row, resp) = ui.allocate_exact_size(vec2(row_w, 50.0), Sense::click());
+                    let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+                    let hovered = resp.hovered() || ui.rect_contains_pointer(row);
+                    let p = ui.painter();
+                    if hovered {
+                        p.rect_filled(row, 6.0, PAPER_DEEP);
                     }
-                });
+                    let inner = row.shrink2(vec2(10.0, 7.0));
+                    let text_w = inner.width() - 24.0;
+                    let name_g = p.layout(
+                        name,
+                        FontId::new(18.0, FontFamily::Name(editor::SERIF_BOLD.into())),
+                        INK,
+                        text_w,
+                    );
+                    let dir_g = p.layout(truncate_middle(&dir, 64), FontId::proportional(11.5), INK_SOFT, text_w);
+                    p.with_clip_rect(inner.intersect(p.clip_rect())).galley(inner.left_top(), name_g, INK);
+                    p.with_clip_rect(inner.intersect(p.clip_rect())).galley(
+                        egui::pos2(inner.left(), inner.bottom() - 14.0),
+                        dir_g,
+                        INK_SOFT,
+                    );
+
+                    let mut removed = false;
+                    if hovered {
+                        let x_rect = egui::Rect::from_center_size(egui::pos2(row.right() - 16.0, row.center().y), vec2(20.0, 20.0));
+                        let x_resp = ui
+                            .interact(x_rect, ui.scope_id().with(("rm", path)), Sense::click())
+                            .on_hover_text("Remove from list");
+                        ui.painter().text(
+                            x_rect.center(),
+                            Align2::CENTER_CENTER,
+                            "\u{d7}",
+                            FontId::proportional(16.0),
+                            if x_resp.hovered() { RUST } else { INK_SOFT },
+                        );
+                        if x_resp.clicked() {
+                            to_remove = Some(path.clone());
+                            removed = true;
+                        }
+                    }
+                    if resp.clicked() && !removed {
+                        to_open = Some(path.clone());
+                    }
+                    resp.on_hover_text(path.display().to_string());
+                    ui.add_space(2.0);
+                }
+            });
         });
 
         if new_clicked {
@@ -4120,6 +4121,64 @@ impl App {
         } else if let Some(p) = to_open {
             self.open_recent(p);
         }
+    }
+}
+
+/// Colours and widgets for the start screen, taken from the website's
+/// watercolor palette (parchment sky, ink, sail rust).
+mod launcher_style {
+    use eframe::egui::{self, Color32, FontId, Sense, Stroke, vec2};
+
+    pub const PAPER: Color32 = Color32::from_rgb(0xF4, 0xEE, 0xE2);
+    pub const PAPER_DEEP: Color32 = Color32::from_rgb(0xE9, 0xDF, 0xCB);
+    pub const INK: Color32 = Color32::from_rgb(0x2B, 0x26, 0x22);
+    pub const INK_SOFT: Color32 = Color32::from_rgb(0x5D, 0x55, 0x4C);
+    pub const RUST: Color32 = Color32::from_rgb(0xA3, 0x46, 0x2A);
+    pub const RUST_DEEP: Color32 = Color32::from_rgb(0x84, 0x37, 0x22);
+
+    /// Small, spaced-out capitals above a heading.
+    pub fn eyebrow(text: &str, color: Color32) -> egui::RichText {
+        egui::RichText::new(text.to_uppercase()).size(12.0).extra_letter_spacing(2.2).color(color)
+    }
+
+    /// A rounded-full button: rust-filled for the main action, outlined otherwise.
+    pub fn pill(ui: &mut egui::Ui, text: &str, primary: bool) -> egui::Response {
+        let font = FontId::proportional(15.0);
+        let galley = ui.painter().layout_no_wrap(text.to_string(), font, Color32::PLACEHOLDER);
+        let size = vec2(galley.size().x + 48.0, 44.0);
+        let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+        let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+        let hover = resp.hovered();
+        let p = ui.painter();
+        let (fill, stroke, fg) = if primary {
+            (if hover { RUST_DEEP } else { RUST }, Stroke::NONE, PAPER)
+        } else {
+            (Color32::TRANSPARENT, Stroke::new(1.0, INK.gamma_multiply(if hover { 0.4 } else { 0.15 })), INK)
+        };
+        if primary {
+            p.add(
+                egui::epaint::Shadow { offset: [0, 1], blur: 2, spread: 0, color: INK.gamma_multiply(0.15) }
+                    .as_shape(rect, 22),
+            );
+        }
+        p.rect(rect, 22.0, fill, stroke, egui::StrokeKind::Inside);
+        p.galley(rect.center() - galley.size() / 2.0, galley, fg);
+        if resp.has_focus() {
+            p.rect_stroke(rect.expand(3.0), 25.0, Stroke::new(2.0, RUST), egui::StrokeKind::Outside);
+        }
+        resp
+    }
+
+    /// Shorten long folder paths from the middle, keeping both ends.
+    pub fn truncate_middle(s: &str, max: usize) -> String {
+        let n = s.chars().count();
+        if n <= max {
+            return s.to_string();
+        }
+        let keep = max.saturating_sub(1) / 2;
+        let head: String = s.chars().take(keep).collect();
+        let tail: String = s.chars().skip(n - keep).collect();
+        format!("{head}\u{2026}{tail}")
     }
 }
 
