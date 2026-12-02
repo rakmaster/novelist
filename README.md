@@ -31,6 +31,14 @@ cargo run        # build and launch
 cargo test       # run the test suite
 ```
 
+### Website screenshots
+
+```sh
+cargo run --release -- --screenshots ../../Projects/LaravelRust/example-app/public/images/features
+```
+
+Opens a sample book (adapted from the windmill chapter of *Don Quixote*, Ormsby's public-domain translation), steps through the Edit, Format, Copyright, Characters, Background, spelling menu and Audio review screens at 1280×820 in light mode, saves one PNG per screen into the folder, and quits. It doesn't touch your settings, recent files or ElevenLabs account. The sample is in `src/shots.rs`. Images are saved at the display's pixel density, so they come out at 2× on a Retina screen.
+
 ## Keyboard shortcuts
 
 | Shortcut | Action |
@@ -59,6 +67,7 @@ src/
   icons.rs       line icons for the rail and outline, drawn with the painter
   format.rs      markdown/inline format parsing and serialization
   import.rs      markdown/plain-text outline import
+  shots.rs       website screenshot mode and its sample book
   search.rs      find/replace and mention detection
   spell.rs       dictionary spellcheck, possessive handling
   portrait.rs    portrait and cover image loading/scaling

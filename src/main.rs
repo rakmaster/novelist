@@ -12,6 +12,7 @@ mod pages;
 mod portrait;
 mod recents;
 mod search;
+mod shots;
 mod spell;
 mod templates;
 mod theme;
@@ -26,6 +27,6 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "Wordmill",
         options,
-        Box::new(|cc| Ok(Box::new(app::App::new(cc)))),
+        Box::new(|cc| Ok(Box::new(app::App::new(cc, shots::from_args())))),
     )
 }
