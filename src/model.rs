@@ -61,6 +61,44 @@ pub struct Node {
     /// The last audio generated for this section.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audio: Option<SectionAudio>,
+    /// Audio-only rewrites of paragraphs. Unlike `audio_speakers` these are
+    /// never pruned: an edited paragraph leaves its rewrite stale for review.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub audio_edits: Vec<AudioEdit>,
+    /// Spoken title and lead-in/lead-out for this section's audio.
+    #[serde(default, skip_serializing_if = "SectionSpeech::is_empty")]
+    pub audio_section: SectionSpeech,
+}
+
+/// How one paragraph should be performed in the audiobook, when it differs
+/// from the printed text: audio tags, emphasis, extra punctuation and so on.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct AudioEdit {
+    /// The trimmed printed paragraph this was written for (the same key as
+    /// `Node::audio_speakers`).
+    pub printed: String,
+    /// What is sent to the voice instead.
+    pub spoken: String,
+}
+
+/// Section-level audio text. Empty fields mean "automatic" or "nothing".
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SectionSpeech {
+    /// Replaces the spoken title, e.g. "Chapter Twelve. The Crossing."
+    pub title: String,
+    /// Spoken by the narrator before the title, e.g. "[long pause]".
+    pub before: String,
+    /// Spoken by the narrator after the last line.
+    pub after: String,
+}
+
+impl SectionSpeech {
+    pub fn is_empty(&self) -> bool {
+        self.title.trim().is_empty()
+            && self.before.trim().is_empty()
+            && self.after.trim().is_empty()
+    }
 }
 
 /// A generated audio file, and a fingerprint of what produced it so edits
@@ -214,6 +252,36 @@ pub struct AudioSettings {
     pub model_id: String,
     #[serde(default)]
     pub stability: Stability,
+    /// Pronunciation and emphasis rules applied to all automatically spoken
+    /// text (not to hand-written audio versions).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rules: Vec<AudioRule>,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// "Say `find` as `say`" in the audiobook, e.g. Siobhan -> shi-VAWN.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct AudioRule {
+    pub find: String,
+    pub say: String,
+    #[serde(default = "yes")]
+    pub whole_word: bool,
+    #[serde(default)]
+    pub case_sensitive: bool,
+}
+
+impl Default for AudioRule {
+    fn default() -> Self {
+        Self {
+            find: String::new(),
+            say: String::new(),
+            whole_word: true,
+            case_sensitive: false,
+        }
+    }
 }
 
 impl Default for AudioSettings {
@@ -223,6 +291,7 @@ impl Default for AudioSettings {
             mode: VoiceMode::default(),
             model_id: default_audio_model(),
             stability: Stability::default(),
+            rules: Vec::new(),
         }
     }
 }
@@ -398,8 +467,20 @@ pub enum DropPos {
     Inside,
 }
 
+/// The `.novel` format this build writes. Bump it whenever a release adds
+/// data an older Wordmill would drop on save.
+/// 1: everything before audio text. 2: audio rules, rewrites, section speech.
+pub const FORMAT_VERSION: u32 = 2;
+
+fn format_v1() -> u32 {
+    1
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Book {
+    /// Format of the file this was read from; set to `FORMAT_VERSION` on save.
+    #[serde(default = "format_v1")]
+    pub format_version: u32,
     pub title: String,
     #[serde(default)]
     pub author: String,
@@ -426,6 +507,7 @@ pub struct Book {
 impl Default for Book {
     fn default() -> Self {
         let mut book = Book {
+            format_version: FORMAT_VERSION,
             title: "Untitled Novel".into(),
             author: String::new(),
             roots: Vec::new(),
@@ -441,6 +523,14 @@ impl Default for Book {
         book.add_child(None, "Chapter 1");
         book
     }
+}
+
+/// Parse a `.novel` file. The flag is true when the file was written by a
+/// newer Wordmill, so saving over it could drop data this build doesn't know.
+pub fn parse_book(json: &str) -> Result<(Book, bool), String> {
+    let book: Book = serde_json::from_str(json).map_err(|e| e.to_string())?;
+    let newer = book.format_version > FORMAT_VERSION;
+    Ok((book, newer))
 }
 
 impl Node {
@@ -594,6 +684,8 @@ impl Book {
             collapsed: false,
             kind: None,
             audio_speakers: BTreeMap::new(),
+            audio_edits: Vec::new(),
+            audio_section: SectionSpeech::default(),
             audio: None,
         }
     }
@@ -1105,6 +1197,50 @@ mod tests {
         assert!(b.front.fiction_notice);
         assert!(b.front.cover.is_none());
         assert_eq!(b.style, BookStyle::default());
+    }
+
+    #[test]
+    fn format_version_is_read_and_newer_files_are_detected() {
+        let (old, newer) = parse_book(r#"{"title":"Old","roots":[],"next_id":1}"#).unwrap();
+        assert_eq!(old.format_version, 1);
+        assert!(!newer);
+        let json = format!(
+            r#"{{"format_version":{},"title":"New","roots":[],"next_id":1}}"#,
+            FORMAT_VERSION + 1
+        );
+        assert!(parse_book(&json).unwrap().1);
+        let b = Book::default();
+        assert_eq!(b.format_version, FORMAT_VERSION);
+        assert!(
+            serde_json::to_string(&b)
+                .unwrap()
+                .contains(&format!("\"format_version\":{FORMAT_VERSION}"))
+        );
+    }
+
+    #[test]
+    fn audio_text_round_trips_and_rules_default_to_whole_word() {
+        let mut b = Book::default();
+        let id = b.roots[0].id;
+        let n = b.find_mut(id).unwrap();
+        n.audio_edits.push(AudioEdit {
+            printed: "It was mine.".into(),
+            spoken: "It was \"mine\".".into(),
+        });
+        n.audio_section.before = "[long pause]".into();
+        let json = serde_json::to_string(&b).unwrap();
+        let back: Book = serde_json::from_str(&json).unwrap();
+        let n = back.find(id).unwrap();
+        assert_eq!(n.audio_edits.len(), 1);
+        assert_eq!(n.audio_section.before, "[long pause]");
+        let r: AudioRule = serde_json::from_str(r#"{"find":"Siobhan","say":"shi-VAWN"}"#).unwrap();
+        assert!(r.whole_word && !r.case_sensitive);
+        // Nothing extra is written for books without audio text.
+        assert!(
+            !serde_json::to_string(&Book::default())
+                .unwrap()
+                .contains("audio_edits")
+        );
     }
 
     #[test]
