@@ -267,6 +267,8 @@ pub struct App {
     /// `audio_scroll` is set.
     audio_focus: Option<String>,
     audio_scroll: bool,
+    /// Audio version being written: (section, printed paragraph, draft).
+    audio_edit: Option<(NodeId, String, String)>,
     eleven: elevenlabs::Client,
     player: elevenlabs::Player,
     api_key: String,
@@ -361,6 +363,7 @@ impl App {
             audio_flag: None,
             audio_focus: None,
             audio_scroll: false,
+            audio_edit: None,
             eleven: elevenlabs::Client::new(cc.egui_ctx.clone()),
             player: elevenlabs::Player::default(),
             api_key,
@@ -571,6 +574,7 @@ impl App {
                 None => return false,
             },
         };
+        self.book.format_version = crate::model::FORMAT_VERSION;
         match serde_json::to_string_pretty(&self.book)
             .map_err(|e| e.to_string())
             .and_then(|s| std::fs::write(&path, s).map_err(|e| e.to_string()))
@@ -589,34 +593,37 @@ impl App {
         }
     }
 
+    /// Read a book file. A file from a newer Wordmill opens without a path,
+    /// so saving asks for a new file instead of overwriting it and dropping
+    /// whatever this version doesn't understand.
+    fn read_book(&mut self, path: &std::path::Path) -> Result<(), String> {
+        let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+        let (book, newer) = crate::model::parse_book(&text)?;
+        self.load_book(book, Some(path.to_path_buf()));
+        if newer {
+            self.path = None;
+            self.message = "This book was saved by a newer version of Wordmill. Some of it may not show here, \
+                            and saving will ask for a new file so the original stays intact."
+                .into();
+        } else {
+            self.message = "Opened".into();
+        }
+        Ok(())
+    }
+
     fn open_dialog(&mut self) {
         let Some(path) = rfd::FileDialog::new().add_filter("Novel", &["novel"]).pick_file() else {
             return;
         };
-        match std::fs::read_to_string(&path)
-            .map_err(|e| e.to_string())
-            .and_then(|s| serde_json::from_str::<Book>(&s).map_err(|e| e.to_string()))
-        {
-            Ok(book) => {
-                let p = path.clone();
-                self.load_book(book, Some(path));
-                self.message = "Opened".into();
-                crate::recents::push(&mut self.recents, p);
-            }
+        match self.read_book(&path) {
+            Ok(()) => crate::recents::push(&mut self.recents, path),
             Err(e) => self.message = format!("Open failed: {e}"),
         }
     }
 
     fn open_recent(&mut self, path: PathBuf) {
-        match std::fs::read_to_string(&path)
-            .map_err(|e| e.to_string())
-            .and_then(|s| serde_json::from_str::<Book>(&s).map_err(|e| e.to_string()))
-        {
-            Ok(book) => {
-                self.load_book(book, Some(path.clone()));
-                self.message = "Opened".into();
-                crate::recents::push(&mut self.recents, path);
-            }
+        match self.read_book(&path) {
+            Ok(()) => crate::recents::push(&mut self.recents, path),
             Err(e) => {
                 self.launcher_error = format!("Could not open {}: {}", path.display(), e);
                 crate::recents::remove(&mut self.recents, &path);
@@ -3113,6 +3120,53 @@ impl App {
             dirty |= *a != before;
             let cast_mode = a.mode == VoiceMode::Cast;
 
+            section(ui, "Pronunciation and emphasis");
+            ui.weak(
+                "Applied to everything spoken automatically, in order. Paragraphs with their own audio \
+                 version, and section titles or lead-ins you typed, are read exactly as written.",
+            );
+            let rules = &mut self.book.audio.rules;
+            let mut remove: Option<usize> = None;
+            if !rules.is_empty() {
+                egui::Grid::new("audio_rules").num_columns(5).spacing([8.0, 4.0]).show(ui, |ui| {
+                    ui.label(egui::RichText::new("Find").weak().small());
+                    ui.label(egui::RichText::new("Say as").weak().small());
+                    ui.label("");
+                    ui.label("");
+                    ui.label("");
+                    ui.end_row();
+                    for (i, r) in rules.iter_mut().enumerate() {
+                        dirty |= ui
+                            .add(egui::TextEdit::singleline(&mut r.find).hint_text("Siobhan").desired_width(180.0))
+                            .changed();
+                        dirty |= ui
+                            .add(egui::TextEdit::singleline(&mut r.say).hint_text("shi-VAWN").desired_width(220.0))
+                            .changed();
+                        dirty |= ui
+                            .checkbox(&mut r.whole_word, "Whole word")
+                            .on_hover_text("Only match the whole word, not inside longer words")
+                            .changed();
+                        dirty |= ui.checkbox(&mut r.case_sensitive, "Match case").changed();
+                        if ui.small_button("\u{2716}").on_hover_text("Remove this rule").clicked() {
+                            remove = Some(i);
+                        }
+                        ui.end_row();
+                    }
+                });
+            }
+            if let Some(i) = remove {
+                rules.remove(i);
+                dirty = true;
+            }
+            if ui
+                .button("+ Add rule")
+                .on_hover_text("Respell a name, or add emphasis or a tag wherever a phrase appears")
+                .clicked()
+            {
+                rules.push(crate::model::AudioRule::default());
+                dirty = true;
+            }
+
             section(ui, "Cast");
             if self.book.characters.is_empty() {
                 ui.weak("No characters yet. Add one below, or on the Characters tab.");
@@ -3346,10 +3400,13 @@ impl App {
                 ui.colored_label(
                     ui.visuals().warn_fg_color,
                     if c.unreviewed == 1 {
-                        "1 paragraph still has a guessed speaker. Review it first to avoid paying twice.".to_string()
+                        "1 paragraph still needs review (a guessed speaker or an out-of-date audio version). \
+                         Check it first to avoid paying twice."
+                            .to_string()
                     } else {
                         format!(
-                            "{} paragraphs still have guessed speakers. Review them first to avoid paying twice.",
+                            "{} paragraphs still need review (guessed speakers or out-of-date audio versions). \
+                             Check them first to avoid paying twice.",
                             c.unreviewed
                         )
                     },
@@ -3391,6 +3448,7 @@ impl App {
                 n.title.hash(&mut h);
                 n.body.hash(&mut h);
                 n.audio_speakers.hash(&mut h);
+                n.audio_edits.hash(&mut h);
             }
         }
         for c in &self.book.characters {
@@ -3401,14 +3459,25 @@ impl App {
             return;
         }
         let sections = audio::build(&self.book);
+        // Paragraphs to review, in reading order: guessed or missing
+        // speakers, and audio versions written for an earlier text.
         let mut flagged: Vec<(NodeId, String)> = Vec::new();
         for sec in &sections {
             for l in &sec.lines {
-                if let audio::Line::Dialogue { confidence, paragraph, .. } = l {
-                    let dup = flagged.last().is_some_and(|(id, p)| *id == sec.id && p == paragraph);
-                    if confidence.flagged() && !dup {
-                        flagged.push((sec.id, paragraph.clone()));
-                    }
+                let Some(paragraph) = l.paragraph() else {
+                    continue;
+                };
+                let guessed =
+                    matches!(l, audio::Line::Dialogue { confidence, .. } if confidence.flagged());
+                let stale = matches!(
+                    sec.edits.get(paragraph),
+                    Some(audio::EditState::Stale { .. })
+                );
+                let dup = flagged
+                    .last()
+                    .is_some_and(|(id, p)| *id == sec.id && p == paragraph);
+                if (guessed || stale) && !dup {
+                    flagged.push((sec.id, paragraph.to_string()));
                 }
             }
         }
@@ -3619,6 +3688,31 @@ impl App {
         }
     }
 
+    /// Replace the audio version of paragraph `key` in section `id`
+    /// (including a stale one re-attached to it); `None` or blank removes it.
+    fn set_audio_edit(&mut self, id: NodeId, key: &str, spoken: Option<String>) {
+        let Some(n) = self.book.find_mut(id) else {
+            return;
+        };
+        let (map, _) = audio::resolve_edits(&n.body, &n.audio_edits);
+        let was = match map.get(key) {
+            Some(audio::EditState::Stale { was, .. }) => Some(was.clone()),
+            _ => None,
+        };
+        n.audio_edits
+            .retain(|e| e.printed != key && Some(&e.printed) != was.as_ref());
+        if let Some(s) = spoken
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+        {
+            n.audio_edits.push(crate::model::AudioEdit {
+                printed: key.to_string(),
+                spoken: s,
+            });
+        }
+        self.dirty = true;
+    }
+
     fn export_audio(&mut self) {
         let Some(dir) = rfd::FileDialog::new().set_title("Folder for the audio script").pick_folder() else {
             return;
@@ -3782,6 +3876,23 @@ impl App {
             Cancel,
         }
         let mut act: Option<Act> = None;
+        enum EditAct {
+            /// Open the editor for a paragraph with this draft.
+            Start(String, String),
+            Save(String, String),
+            Cancel,
+            /// Replace (or with `None`, remove) a paragraph's audio version.
+            Set(String, Option<String>),
+            DiscardOrphan(String),
+        }
+        let mut edit_act: Option<EditAct> = None;
+        let mut editing = self.audio_edit.take();
+        let mut speech = self
+            .book
+            .find(sel)
+            .map(|n| n.audio_section.clone())
+            .unwrap_or_default();
+        let accent = ui.visuals().hyperlink_color;
 
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             ui.set_max_width(ui.available_width().min(860.0));
@@ -3842,95 +3953,279 @@ impl App {
                 });
             }
             ui.add_space(6.0);
+            // Section audio: spoken title, lead-in and lead-out.
+            let custom = !speech.is_empty();
+            egui::CollapsingHeader::new(if custom { "Section audio (customised)" } else { "Section audio" })
+                .id_salt(("section_audio", sel))
+                .default_open(custom)
+                .show(ui, |ui| {
+                    egui::Grid::new(("section_audio_grid", sel)).num_columns(2).spacing([8.0, 6.0]).show(ui, |ui| {
+                        let w = ui.available_width().max(200.0);
+                        ui.label("Spoken title");
+                        ui.add(egui::TextEdit::singleline(&mut speech.title).hint_text(&sec.title).desired_width(w));
+                        ui.end_row();
+                        ui.label("Before");
+                        ui.add(
+                            egui::TextEdit::singleline(&mut speech.before)
+                                .hint_text("Said before the title, e.g. [long pause]")
+                                .desired_width(w),
+                        );
+                        ui.end_row();
+                        ui.label("After");
+                        ui.add(
+                            egui::TextEdit::singleline(&mut speech.after)
+                                .hint_text("Said after the last line, e.g. [pause]")
+                                .desired_width(w),
+                        );
+                        ui.end_row();
+                    });
+                    ui.weak("Read by the narrator exactly as typed; pronunciation rules don't apply here.");
+                });
+            ui.add_space(6.0);
             if sec.lines.is_empty() {
                 ui.weak("This section has no text yet.");
             }
-            let mut last_para: Option<&str> = None;
-            for line in &sec.lines {
-                match line {
-                    Line::Heading(t) => {
+            let mut i = 0;
+            while i < sec.lines.len() {
+                let Some(paragraph) = sec.lines[i].paragraph() else {
+                    if let Line::Heading(t) = &sec.lines[i] {
                         ui.label(egui::RichText::new(t).italics().color(weak));
                     }
-                    Line::Narration(t) => {
-                        ui.label(egui::RichText::new(t).color(weak));
-                    }
-                    Line::Dialogue { speaker, text, confidence, paragraph } => {
-                        let first = last_para != Some(paragraph.as_str());
-                        last_para = Some(paragraph);
-                        let focused = focus.as_deref() == Some(paragraph.as_str());
-                        let fill = if focused {
-                            focus_fill
-                        } else if confidence.flagged() {
-                            flag_fill
-                        } else {
-                            Color32::TRANSPARENT
-                        };
-                        let resp = egui::Frame::new()
-                            .fill(fill)
-                            .corner_radius(4.0)
-                            .inner_margin(6.0)
-                            .show(ui, |ui| {
-                                ui.set_width(ui.available_width());
-                                if first {
-                                    ui.horizontal(|ui| {
-                                        let manual = *confidence == Confidence::Manual;
-                                        let mut shown = name_of(*speaker);
-                                        if *confidence == Confidence::Guessed {
-                                            shown.push_str(" (?)");
+                    i += 1;
+                    continue;
+                };
+                let start = i;
+                while i < sec.lines.len() && sec.lines[i].paragraph() == Some(paragraph) {
+                    i += 1;
+                }
+                let group = &sec.lines[start..i];
+                let dialogue = group.iter().find_map(|l| match l {
+                    Line::Dialogue { speaker, confidence, .. } => Some((*speaker, *confidence)),
+                    _ => None,
+                });
+                let edit = sec.edits.get(paragraph);
+                let stale = matches!(edit, Some(audio::EditState::Stale { .. }));
+                let editing_here =
+                    editing.as_ref().is_some_and(|(id, key, _)| *id == sel && key == paragraph);
+                let focused = focus.as_deref() == Some(paragraph);
+                let fill = if focused {
+                    focus_fill
+                } else if stale || dialogue.is_some_and(|(_, c)| c.flagged()) {
+                    flag_fill
+                } else {
+                    Color32::TRANSPARENT
+                };
+                let resp = egui::Frame::new()
+                    .fill(fill)
+                    .corner_radius(4.0)
+                    .inner_margin(6.0)
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        if let Some((speaker, confidence)) = dialogue {
+                            ui.horizontal(|ui| {
+                                let manual = confidence == Confidence::Manual;
+                                let mut shown = name_of(speaker);
+                                if confidence == Confidence::Guessed {
+                                    shown.push_str(" (?)");
+                                }
+                                egui::ComboBox::from_id_salt(("audio_speaker", sel, paragraph))
+                                    .selected_text(shown)
+                                    .width(180.0)
+                                    .show_ui(ui, |ui| {
+                                        if ui.selectable_label(!manual, "Automatic").clicked() {
+                                            set = Some((paragraph.to_string(), None));
                                         }
-                                        egui::ComboBox::from_id_salt(("audio_speaker", sel, paragraph))
-                                            .selected_text(shown)
-                                            .width(180.0)
-                                            .show_ui(ui, |ui| {
-                                                if ui.selectable_label(!manual, "Automatic").clicked() {
-                                                    set = Some((paragraph.clone(), None));
-                                                }
-                                                if ui.selectable_label(manual && speaker.is_none(), "Narrator").clicked() {
-                                                    set = Some((paragraph.clone(), Some(Speaker::Narrator)));
-                                                }
-                                                ui.separator();
-                                                for (id, name) in &names {
-                                                    let on = manual && *speaker == Some(*id);
-                                                    if ui.selectable_label(on, name).clicked() {
-                                                        set = Some((paragraph.clone(), Some(Speaker::Character(*id))));
-                                                    }
-                                                }
-                                            });
-                                        if confidence.flagged() {
-                                            // One click accepts the guess (or the narrator, when
-                                            // no speaker was found) without opening the list.
-                                            let keep = match speaker {
-                                                Some(id) => Speaker::Character(*id),
-                                                None => Speaker::Narrator,
-                                            };
-                                            if ui
-                                                .button(format!("\u{2714} Confirm {}", name_of(*speaker)))
-                                                .on_hover_text("Keep this speaker and clear the flag")
-                                                .clicked()
-                                            {
-                                                set = Some((paragraph.clone(), Some(keep)));
+                                        if ui.selectable_label(manual && speaker.is_none(), "Narrator").clicked() {
+                                            set = Some((paragraph.to_string(), Some(Speaker::Narrator)));
+                                        }
+                                        ui.separator();
+                                        for (id, name) in &names {
+                                            let on = manual && speaker == Some(*id);
+                                            if ui.selectable_label(on, name).clicked() {
+                                                set = Some((paragraph.to_string(), Some(Speaker::Character(*id))));
                                             }
                                         }
-                                        let (badge, color) = match confidence {
-                                            Confidence::Named => ("found in text", weak),
-                                            Confidence::Guessed => ("guessed from the conversation", warn),
-                                            Confidence::Unknown => ("no speaker found", warn),
-                                            Confidence::Manual => ("set by you", weak),
-                                        };
-                                        ui.label(egui::RichText::new(badge).small().color(color));
                                     });
+                                if confidence.flagged() {
+                                    // One click accepts the guess (or the narrator, when
+                                    // no speaker was found) without opening the list.
+                                    let keep = match speaker {
+                                        Some(id) => Speaker::Character(id),
+                                        None => Speaker::Narrator,
+                                    };
+                                    if ui
+                                        .button(format!("\u{2714} Confirm {}", name_of(speaker)))
+                                        .on_hover_text("Keep this speaker and clear the flag")
+                                        .clicked()
+                                    {
+                                        set = Some((paragraph.to_string(), Some(keep)));
+                                    }
                                 }
-                                ui.label(text);
-                            })
-                            .response;
-                        if focused && scroll {
-                            resp.scroll_to_me(Some(Align::Center));
-                            scroll = false;
+                                let (badge, color) = match confidence {
+                                    Confidence::Named => ("found in text", weak),
+                                    Confidence::Guessed => ("guessed from the conversation", warn),
+                                    Confidence::Unknown => ("no speaker found", warn),
+                                    Confidence::Manual => ("set by you", weak),
+                                };
+                                ui.label(egui::RichText::new(badge).small().color(color));
+                            });
                         }
+                        if let Some((_, _, draft)) = editing.as_mut().filter(|_| editing_here) {
+                                ui.label(egui::RichText::new("Audio version").small().strong());
+                                ui.add(
+                                    egui::TextEdit::multiline(draft)
+                                        .desired_width(f32::INFINITY)
+                                        .desired_rows(3)
+                                        .hint_text(
+                                            "How this paragraph should be performed: audio tags like [whispers], \
+                                             \"quotes\" or CAPS for emphasis, extra punctuation for beats.",
+                                        ),
+                                );
+                                ui.horizontal(|ui| {
+                                    if ui.button("Save").clicked() {
+                                        edit_act = Some(EditAct::Save(paragraph.to_string(), draft.clone()));
+                                    }
+                                    if ui.button("Cancel").clicked() {
+                                        edit_act = Some(EditAct::Cancel);
+                                    }
+                                    if edit.is_some()
+                                        && ui.button("Remove").on_hover_text("Use the printed text again").clicked()
+                                    {
+                                        edit_act = Some(EditAct::Set(paragraph.to_string(), None));
+                                    }
+                                    ui.weak("Only the audiobook uses this; the printed book is unchanged.");
+                                });
+                                ui.add_space(4.0);
+                        }
+                        match edit {
+                            Some(audio::EditState::Active { spoken, aligned }) if !editing_here => {
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.label(egui::RichText::new("audio version").small().color(accent));
+                                    if !aligned {
+                                        ui.label(
+                                            egui::RichText::new(
+                                                "dialogue doesn't line up with the printed paragraph, \
+                                                 so the narrator reads all of it",
+                                            )
+                                            .small()
+                                            .color(warn),
+                                        );
+                                    }
+                                    if ui.small_button("Edit").clicked() {
+                                        edit_act = Some(EditAct::Start(paragraph.to_string(), spoken.clone()));
+                                    }
+                                    if ui.small_button("Remove").on_hover_text("Use the printed text again").clicked() {
+                                        edit_act = Some(EditAct::Set(paragraph.to_string(), None));
+                                    }
+                                })
+                                .response
+                                .on_hover_text(format!("Printed: {}", audio::plain(paragraph)));
+                            }
+                            Some(audio::EditState::Stale { spoken, was }) if !editing_here => {
+                                ui.colored_label(
+                                    warn,
+                                    "This paragraph changed after its audio version was written. \
+                                     The printed text is used until you decide.",
+                                );
+                                ui.label(egui::RichText::new(format!("Was: {}", audio::plain(was))).small().color(weak));
+                                ui.label(egui::RichText::new(format!("Audio version: {spoken}")).small());
+                                ui.horizontal(|ui| {
+                                    if ui
+                                        .button("Keep audio version")
+                                        .on_hover_text("Use it for the paragraph as it reads now")
+                                        .clicked()
+                                    {
+                                        edit_act = Some(EditAct::Set(paragraph.to_string(), Some(spoken.clone())));
+                                    }
+                                    if ui.button("Edit").clicked() {
+                                        edit_act = Some(EditAct::Start(paragraph.to_string(), spoken.clone()));
+                                    }
+                                    if ui.button("Discard").clicked() {
+                                        edit_act = Some(EditAct::Set(paragraph.to_string(), None));
+                                    }
+                                });
+                                ui.add_space(2.0);
+                            }
+                            _ => {}
+                        }
+                        for line in group {
+                            match line {
+                                Line::Narration { text, .. } => {
+                                    ui.label(egui::RichText::new(text).color(weak));
+                                }
+                                Line::Dialogue { text, .. } => {
+                                    ui.label(text);
+                                }
+                                Line::Heading(_) => {}
+                            }
+                        }
+                    })
+                    .response;
+                if edit.is_none() && !editing_here && ui.rect_contains_pointer(resp.rect) {
+                    let size = egui::vec2(104.0, 18.0);
+                    let at = egui::pos2(resp.rect.right() - size.x - 4.0, resp.rect.top() + 3.0);
+                    if ui
+                        .put(egui::Rect::from_min_size(at, size), egui::Button::new("Edit for audio").small())
+                        .on_hover_text("Write how this paragraph should be performed. Only the audiobook uses it.")
+                        .clicked()
+                    {
+                        edit_act = Some(EditAct::Start(paragraph.to_string(), audio::plain(paragraph)));
                     }
+                }
+                if focused && scroll {
+                    resp.scroll_to_me(Some(Align::Center));
+                    scroll = false;
+                }
+            }
+            if !sec.orphans.is_empty() {
+                ui.add_space(10.0);
+                ui.separator();
+                ui.label(egui::RichText::new("Audio versions of deleted paragraphs").strong());
+                ui.weak("Their paragraphs are gone and nothing similar was found, so they aren't used.");
+                for o in &sec.orphans {
+                    egui::Frame::new().fill(flag_fill).corner_radius(4.0).inner_margin(6.0).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(egui::RichText::new(format!("Was: {}", audio::plain(&o.printed))).small().color(weak));
+                        ui.label(egui::RichText::new(&o.spoken).small());
+                        if ui.small_button("Discard").clicked() {
+                            edit_act = Some(EditAct::DiscardOrphan(o.printed.clone()));
+                        }
+                    });
                 }
             }
         });
+
+        self.audio_edit = editing;
+        if let Some(n) = self
+            .book
+            .find_mut(sel)
+            .filter(|n| n.audio_section != speech)
+        {
+            n.audio_section = speech;
+            self.dirty = true;
+        }
+        match edit_act {
+            Some(EditAct::Start(key, draft)) => {
+                self.audio_edit = Some((sel, key.clone(), draft));
+                self.audio_focus = Some(key);
+            }
+            Some(EditAct::Save(key, draft)) => {
+                self.set_audio_edit(sel, &key, Some(draft));
+                self.audio_edit = None;
+            }
+            Some(EditAct::Cancel) => self.audio_edit = None,
+            Some(EditAct::Set(key, spoken)) => {
+                self.set_audio_edit(sel, &key, spoken);
+                self.audio_edit = None;
+            }
+            Some(EditAct::DiscardOrphan(printed)) => {
+                if let Some(n) = self.book.find_mut(sel) {
+                    n.audio_edits.retain(|e| e.printed != printed);
+                    self.dirty = true;
+                }
+            }
+            None => {}
+        }
 
         match act {
             Some(Act::Generate) => self.request_generate(vec![sel]),
