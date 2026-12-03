@@ -53,7 +53,7 @@ To release:
    git switch main && git pull
    git tag v0.3.0 && git push origin v0.3.0
    ```
-3. The Release workflow checks the tag matches `Cargo.toml`, runs the tests, builds a universal `Wordmill.app`, and opens a **draft** GitHub release with the changelog notes and `Wordmill-x.y.z-macos.zip`. Check the draft, then publish it.
+3. The Release workflow checks the tag matches `Cargo.toml`, runs the tests, builds a universal `Wordmill.app`, and opens a **draft** GitHub release with the changelog notes, `Wordmill-x.y.z-macos.zip`, and the same zip as `Wordmill-macos.zip`. Check the draft, then publish it. Publishing makes it the latest release, which is what https://wordmill.app downloads (`releases/latest/download/Wordmill-macos.zip`).
 
 `scripts/package-macos.sh` builds the same zip locally into `dist/`. The app isn't code-signed yet, so the first launch needs right-click → Open.
 

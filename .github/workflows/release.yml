@@ -32,6 +32,9 @@ jobs:
       - run: cargo test --locked
       - run: scripts/release-notes.sh "${GITHUB_REF_NAME#v}" > notes.md
       - run: scripts/package-macos.sh
+      # The same zip under a name that never changes, so the website can link
+      # to releases/latest/download/Wordmill-macos.zip.
+      - run: cp dist/Wordmill-*-macos.zip dist/Wordmill-macos.zip
 
       - name: Draft the release
         env:
