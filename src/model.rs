@@ -460,6 +460,23 @@ pub struct BookStyle {
     pub justify: bool,
 }
 
+impl BookStyle {
+    /// The lines over a chapter opening: a small label such as "CHAPTER 3"
+    /// and the heading itself. `number` is the chapter's display number;
+    /// parts and front/back matter have none.
+    pub fn chapter_heading(&self, title: &str, number: Option<&str>) -> (Option<String>, Option<String>) {
+        let label = number.map(|n| format!("Chapter {n}"));
+        let title_says_number = label.as_ref().is_some_and(|l| title.eq_ignore_ascii_case(l) || title.starts_with(l.as_str()));
+        match (self.chapter_heading, label) {
+            (_, None) | (ChapterHeading::TitleOnly, Some(_)) => (None, Some(title.to_string())),
+            (ChapterHeading::NumberOnly, Some(l)) => (None, Some(if title_says_number { title.to_string() } else { l })),
+            (ChapterHeading::NumberAndTitle, Some(l)) if title.is_empty() => (None, Some(l)),
+            (ChapterHeading::NumberAndTitle, Some(_)) if title_says_number => (None, Some(title.to_string())),
+            (ChapterHeading::NumberAndTitle, Some(l)) => (Some(l.to_uppercase()), Some(title.to_string())),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DropPos {
     Before,
