@@ -3,7 +3,6 @@
 //! top-level chapter starts a new file (so a new screen on any reader), and
 //! the Book style becomes the stylesheet.
 
-use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::io::{Cursor, Write};
 
@@ -11,8 +10,8 @@ use base64::Engine;
 use zip::CompressionMethod;
 use zip::write::{SimpleFileOptions, ZipWriter};
 
-use crate::format;
-use crate::model::{BodyFont, Book, BookStyle, FirstLine, HeadingAlign, Node, NodeId, NodeKind, SceneBreak};
+use crate::manuscript::{self, Block, Opening, OpeningKind, Run, capitalize_opening, escape_xml as esc};
+use crate::model::{BodyFont, Book, BookStyle, FirstLine, HeadingAlign, SceneBreak};
 
 /// Write the book as an EPUB file.
 pub fn export(book: &Book, path: &std::path::Path) -> std::io::Result<()> {
@@ -54,9 +53,9 @@ pub fn build(book: &Book, modified: &str) -> std::io::Result<Vec<u8>> {
     docs.push(Doc { file: "copyright.xhtml".into(), title: "Copyright".into(), body: copyright_page(book) });
     let first_text = docs.len();
 
-    let mut text = Text { style: book.style, numbers: book.chapter_numbers(), docs: Vec::new() };
-    let toc = text.openers(&book.roots);
-    docs.extend(text.docs);
+    let mut text = Vec::new();
+    let toc = text_docs(&manuscript::openings(book), &book.style, &mut text);
+    docs.extend(text);
 
     let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
     let stored = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
@@ -272,184 +271,100 @@ fn copyright_page(book: &Book) -> String {
     out
 }
 
-/// Turns the outline into XHTML files, one per part and top-level chapter.
-struct Text {
-    style: BookStyle,
-    numbers: HashMap<NodeId, String>,
-    docs: Vec<Doc>,
+/// One XHTML file per part and top-level chapter, numbered in reading order,
+/// and the table of contents that links them.
+fn text_docs(openings: &[Opening], style: &BookStyle, docs: &mut Vec<Doc>) -> Vec<TocEntry> {
+    let mut toc = Vec::new();
+    for o in openings {
+        let file = format!("text{:03}.xhtml", docs.len() + 1);
+        let mut body = String::new();
+        let epub_type = match o.kind {
+            OpeningKind::Part => " epub:type=\"part\"",
+            OpeningKind::Chapter => " epub:type=\"chapter\"",
+            OpeningKind::Matter => "",
+        };
+        let _ = writeln!(body, "<section{epub_type}>");
+        if let Some(l) = &o.label {
+            let _ = writeln!(body, "<p class=\"label\">{}</p>", esc(l));
+        }
+        if let Some(t) = &o.title {
+            let class = if o.kind == OpeningKind::Part { "part" } else { "chapter" };
+            let _ = writeln!(body, "<h1 class=\"{class}\">{}</h1>", esc(t));
+        }
+        blocks_xhtml(&o.blocks, style, &mut body);
+        body.push_str("</section>");
+        docs.push(Doc { file: file.clone(), title: o.contents_title.clone(), body });
+        let children = text_docs(&o.children, style, docs);
+        toc.push(TocEntry { file, title: o.contents_title.clone(), children });
+    }
+    toc
 }
 
-impl Text {
-    /// Sections that open a new file: the book's top level, and the children of a part.
-    fn openers(&mut self, nodes: &[Node]) -> Vec<TocEntry> {
-        let mut toc = Vec::new();
-        for n in nodes {
-            let file = format!("text{:03}.xhtml", self.docs.len() + 1);
-            let mut body = String::new();
-            let toc_title;
-            if n.kind() == NodeKind::Part {
-                toc_title = n.title.trim().to_string();
-                let _ = writeln!(body, "<section epub:type=\"part\">\n<h1 class=\"part\">{}</h1>", esc(&toc_title));
-                self.body(n, &mut body);
-                body.push_str("</section>");
-                self.docs.push(Doc { file: file.clone(), title: toc_title.clone(), body });
-                let children = self.openers(&n.children);
-                toc.push(TocEntry { file, title: toc_title, children });
-                continue;
+fn blocks_xhtml(blocks: &[Block], style: &BookStyle, out: &mut String) {
+    let mut list: Option<&str> = None;
+    for block in blocks {
+        let item = match block {
+            Block::ListItem { ordered: true, .. } => Some("ol"),
+            Block::ListItem { ordered: false, .. } => Some("ul"),
+            _ => None,
+        };
+        if list != item {
+            if let Some(tag) = list.take() {
+                let _ = writeln!(out, "</{tag}>");
             }
-            let number = (n.kind() == NodeKind::Chapter).then(|| self.numbers.get(&n.id).map(String::as_str)).flatten();
-            let (small, big) = self.style.chapter_heading(n.title.trim(), number);
-            let big = big.filter(|t| !t.is_empty());
-            toc_title = match (&small, &big) {
-                (Some(s), Some(b)) => format!("{}: {b}", capitalize(s)),
-                (_, Some(b)) => b.clone(),
-                (Some(s), None) => capitalize(s),
-                (None, None) => "Untitled".into(),
-            };
-            let kind = if n.kind() == NodeKind::Matter { "" } else { " epub:type=\"chapter\"" };
-            let _ = writeln!(body, "<section{kind}>");
-            if let Some(s) = &small {
-                let _ = writeln!(body, "<p class=\"label\">{}</p>", esc(s));
+            if let Some(tag) = item {
+                let _ = writeln!(out, "<{tag}>");
+                list = Some(tag);
             }
-            if let Some(b) = &big {
-                let _ = writeln!(body, "<h1 class=\"chapter\">{}</h1>", esc(b));
-            }
-            self.body(n, &mut body);
-            self.nested(&n.children, &mut body);
-            body.push_str("</section>");
-            self.docs.push(Doc { file: file.clone(), title: toc_title.clone(), body });
-            toc.push(TocEntry { file, title: toc_title, children: Vec::new() });
         }
-        toc
-    }
-
-    /// Sections inside a chapter flow on in the same file under their own titles.
-    fn nested(&self, nodes: &[Node], out: &mut String) {
-        for n in nodes {
-            if !n.title.trim().is_empty() {
-                let _ = writeln!(out, "<h2 class=\"section\">{}</h2>", esc(n.title.trim()));
+        match block {
+            Block::ListItem { runs, .. } => {
+                let _ = writeln!(out, "<li>{}</li>", inline(runs));
             }
-            self.body(n, out);
-            self.nested(&n.children, out);
-        }
-    }
-
-    fn body(&self, node: &Node, out: &mut String) {
-        let mut fresh = true; // the next paragraph follows a heading or scene break
-        let mut list: Option<&str> = None;
-        for line in node.body.lines() {
-            let t = line.trim();
-            if t.is_empty() {
-                continue;
-            }
-            let item = list_item(t);
-            if list != item.map(|(tag, _)| tag) {
-                if let Some(tag) = list.take() {
-                    let _ = writeln!(out, "</{tag}>");
-                }
-                if let Some((tag, _)) = item {
-                    let _ = writeln!(out, "<{tag}>");
-                    list = Some(tag);
-                }
-            }
-            if let Some((_, text)) = item {
-                let _ = writeln!(out, "<li>{}</li>", inline(text, false));
-                fresh = false;
-                continue;
-            }
-            if t == "#" {
-                let symbol = match self.style.scene_break {
+            Block::SceneBreak => {
+                let symbol = match style.scene_break {
                     SceneBreak::Blank => "\u{a0}",
                     b => b.symbol(),
                 };
                 let _ = writeln!(out, "<p class=\"break\" role=\"separator\">{}</p>", esc(symbol));
-                fresh = true;
-                continue;
             }
-            let level = t.bytes().take_while(|&b| b == b'#').count();
-            if (1..=3).contains(&level) && t.as_bytes().get(level) == Some(&b' ') {
-                let _ = writeln!(out, "<h3>{}</h3>", inline(t[level + 1..].trim(), false));
-                fresh = true;
-                continue;
+            Block::Subheading(runs) => {
+                let _ = writeln!(out, "<h3>{}</h3>", inline(runs));
             }
-            let caps = fresh && self.style.first_line == FirstLine::FlushCaps;
-            let class = if fresh { " class=\"first\"" } else { "" };
-            let _ = writeln!(out, "<p{class}>{}</p>", inline(t, caps));
-            fresh = false;
+            Block::SectionTitle(title) => {
+                let _ = writeln!(out, "<h2 class=\"section\">{}</h2>", esc(title));
+            }
+            Block::Paragraph { runs, first: false } => {
+                let _ = writeln!(out, "<p>{}</p>", inline(runs));
+            }
+            Block::Paragraph { runs, first: true } => {
+                let mut runs = runs.clone();
+                if style.first_line == FirstLine::FlushCaps {
+                    capitalize_opening(&mut runs);
+                }
+                let _ = writeln!(out, "<p class=\"first\">{}</p>", inline(&runs));
+            }
         }
-        if let Some(tag) = list {
-            let _ = writeln!(out, "</{tag}>");
-        }
+    }
+    if let Some(tag) = list {
+        let _ = writeln!(out, "</{tag}>");
     }
 }
 
-/// `- item` or `1. item`: the list tag and the item text.
-fn list_item(line: &str) -> Option<(&'static str, &str)> {
-    if let Some(rest) = line.strip_prefix("- ") {
-        return Some(("ul", rest));
-    }
-    let digits = line.bytes().take_while(u8::is_ascii_digit).count();
-    line[digits..].strip_prefix(". ").filter(|_| digits > 0).map(|rest| ("ol", rest))
-}
-
-/// One line of text with its bold, italic and underline as XHTML. With
-/// `caps`, the opening words are in capitals, as in the Format tab.
-fn inline(line: &str, caps: bool) -> String {
+/// Text runs as XHTML, with their bold, italic and underline.
+fn inline(runs: &[Run]) -> String {
     let mut out = String::new();
-    let mut caps_left = if caps { 3 } else { 0 };
-    for (range, st) in format::spans(line) {
-        if st.marker {
-            continue;
-        }
-        let mut text = line[range].to_string();
-        if caps_left > 0 {
-            text = text
-                .chars()
-                .flat_map(|c| {
-                    let upper = caps_left > 0;
-                    if upper && c == ' ' {
-                        caps_left -= 1;
-                    }
-                    let mut s = String::new();
-                    if upper {
-                        s.extend(c.to_uppercase())
-                    } else {
-                        s.push(c)
-                    }
-                    s.chars().collect::<Vec<_>>()
-                })
-                .collect();
-        }
-        let tags: Vec<&str> = [(st.bold, "strong"), (st.italic, "em"), (st.underline, "u")]
+    for run in runs {
+        let tags: Vec<&str> = [(run.bold, "strong"), (run.italic, "em"), (run.underline, "u")]
             .into_iter()
             .filter_map(|(on, tag)| on.then_some(tag))
             .collect();
         for tag in &tags {
             let _ = write!(out, "<{tag}>");
         }
-        out.push_str(&esc(&text));
+        out.push_str(&esc(&run.text));
         for tag in tags.iter().rev() {
             let _ = write!(out, "</{tag}>");
-        }
-    }
-    out
-}
-
-fn capitalize(s: &str) -> String {
-    let lower = s.to_lowercase();
-    let mut chars = lower.chars();
-    chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
-}
-
-fn esc(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for c in s.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            c => out.push(c),
         }
     }
     out
@@ -458,7 +373,7 @@ fn esc(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{ChapterHeading, FrontMatter};
+    use crate::model::{ChapterHeading, FrontMatter, Node, NodeId, NodeKind};
     use std::io::Read;
 
     fn node(id: NodeId, title: &str, body: &str, kind: NodeKind, children: Vec<Node>) -> Node {

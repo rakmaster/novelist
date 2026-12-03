@@ -386,7 +386,7 @@ fn section_lines(
         if trimmed.is_empty() {
             continue;
         }
-        if trimmed == "#" || trimmed == "***" || trimmed == "* * *" {
+        if crate::format::is_scene_break(trimmed) {
             recent.clear();
             continue;
         }

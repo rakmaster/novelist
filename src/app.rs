@@ -264,6 +264,8 @@ pub struct App {
     import_text: String,
     import_mode: ImportMode,
     settings_open: bool,
+    /// Contact details for the title page of Word manuscripts.
+    contact: crate::contact::Contact,
     /// Book-wide attribution stats and flagged lines (section, paragraph),
     /// keyed by a hash of everything attribution depends on.
     audio_cache: Option<(u64, crate::audio::Stats, Vec<(NodeId, String)>)>,
@@ -439,6 +441,7 @@ impl App {
             last_title: String::new(),
             launcher: true,
             recents: crate::recents::load(),
+            contact: crate::contact::Contact::load(),
             launcher_error: String::new(),
             splash_texture: load_splash_texture(&cc.egui_ctx),
             #[cfg(target_os = "macos")]
@@ -757,14 +760,28 @@ impl App {
     }
 
     fn export_epub(&mut self) {
+        self.export_file("EPUB ebook", "epub", crate::epub::export);
+    }
+
+    fn export_docx(&mut self) {
+        let contact = self.contact.clone();
+        self.export_file("Word manuscript", "docx", move |book, path| crate::docx::export(book, &contact, path));
+    }
+
+    fn export_file(
+        &mut self,
+        kind: &str,
+        ext: &str,
+        write: impl FnOnce(&Book, &std::path::Path) -> std::io::Result<()>,
+    ) {
         if let Some(p) = rfd::FileDialog::new()
-            .add_filter("EPUB ebook", &["epub"])
-            .set_file_name(format!("{}.epub", self.book.title))
+            .add_filter(kind, &[ext])
+            .set_file_name(format!("{}.{ext}", self.book.title))
             .save_file()
         {
-            self.message = match crate::epub::export(&self.book, &p) {
+            self.message = match write(&self.book, &p) {
                 Ok(()) => format!("Exported {}", p.file_name().unwrap_or_default().to_string_lossy()),
-                Err(e) => format!("EPUB export failed: {e}"),
+                Err(e) => format!("{kind} export failed: {e}"),
             };
         }
     }
@@ -3303,6 +3320,8 @@ impl App {
                     egui::widgets::global_theme_preference_buttons(ui);
                 });
                 ui.separator();
+                self.contact_ui(ui);
+                ui.separator();
                 let h = ui.heading("Audio service");
                 if std::mem::take(&mut self.settings_focus_audio) {
                     h.scroll_to_me(Some(Align::TOP));
@@ -3310,6 +3329,31 @@ impl App {
                 self.audio_service_ui(ui);
             });
         self.settings_open = open;
+    }
+
+    fn contact_ui(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Manuscript title page");
+        ui.weak("Optional. Shown under your name at the top of Word manuscripts, so agents and editors can reach you. Leave blank to show just your name.");
+        ui.add_space(4.0);
+        let before = self.contact.clone();
+        let c = &mut self.contact;
+        egui::Grid::new("contact").num_columns(2).spacing([8.0, 6.0]).show(ui, |ui| {
+            ui.label("Legal name");
+            ui.add(egui::TextEdit::singleline(&mut c.legal_name).hint_text("If you write under a pen name").desired_width(300.0));
+            ui.end_row();
+            ui.label("Address");
+            ui.add(egui::TextEdit::multiline(&mut c.address).desired_rows(3).desired_width(300.0));
+            ui.end_row();
+            ui.label("Phone");
+            ui.add(egui::TextEdit::singleline(&mut c.phone).desired_width(300.0));
+            ui.end_row();
+            ui.label("Email");
+            ui.add(egui::TextEdit::singleline(&mut c.email).desired_width(300.0));
+            ui.end_row();
+        });
+        if self.contact != before {
+            self.contact.save();
+        }
     }
 
     // ---------- audio setup ----------
@@ -5286,6 +5330,7 @@ impl eframe::App for App {
                     }
                     MenuAction::Import => self.import_open = true,
                     MenuAction::ExportEpub => self.export_epub(),
+                    MenuAction::ExportDocx => self.export_docx(),
                     MenuAction::ExportMarkdown => self.export(true),
                     MenuAction::ExportText => self.export(false),
                     MenuAction::ExportAudio => {
@@ -5399,6 +5444,10 @@ impl eframe::App for App {
                     ui.separator();
                     if ui.button("Export EPUB…").clicked() {
                         self.export_epub();
+                        ui.close();
+                    }
+                    if ui.button("Export Word manuscript…").clicked() {
+                        self.export_docx();
                         ui.close();
                     }
                     if ui.button("Export Markdown…").clicked() {

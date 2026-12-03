@@ -310,7 +310,7 @@ impl Builder<'_> {
             if t.is_empty() {
                 continue;
             }
-            if t == "#" {
+            if format::is_scene_break(t) {
                 let sym = self.style.scene_break.symbol();
                 if self.style.scene_break == SceneBreak::Blank {
                     space = lh;

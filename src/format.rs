@@ -116,6 +116,12 @@ fn list_marker(line: &str) -> Option<(ListKind, usize)> {
     }
 }
 
+/// A line that marks a scene break: a lone `#`, or `***` / `* * *` as many
+/// writers type it. The Format tab and exports draw it in the Book style.
+pub fn is_scene_break(line: &str) -> bool {
+    matches!(line.trim(), "#" | "***" | "* * *")
+}
+
 /// True if the line containing char position `pos` is a list item.
 pub fn is_list_line(text: &str, pos: usize) -> bool {
     let b = char_to_byte(text, pos);
