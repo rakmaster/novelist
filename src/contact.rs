@@ -1,4 +1,4 @@
-//! The writer's contact details for the title page of a Word manuscript.
+//! The writer's contact details for the title page of Word and ODT manuscripts.
 //! They belong to the writer, not a book, so they're kept with the app's
 //! settings and every manuscript uses them. All optional.
 

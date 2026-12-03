@@ -25,7 +25,7 @@ pub fn estimated_pages(words: usize) -> usize {
     words.div_ceil(WORDS_PER_PAGE)
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Device {
     Phone,
     #[default]
@@ -70,7 +70,7 @@ impl Device {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum TextSize {
     Small,
     #[default]

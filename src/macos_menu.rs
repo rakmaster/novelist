@@ -174,7 +174,7 @@ impl NativeMenu {
         ]);
 
         let _ = menu.append_items(&[&app_menu, &file_menu, &edit_menu, &format_menu]);
-        let _ = menu.init_for_nsapp();
+        menu.init_for_nsapp();
 
         Self { _menu: menu, undo, spell_on }
     }

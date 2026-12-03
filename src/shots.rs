@@ -65,6 +65,9 @@ pub enum Inject {
     Release(egui::Pos2),
 }
 
+/// Where a screenshot's outcome lands once egui has taken it.
+type Capture = Arc<Mutex<Option<Result<PathBuf, String>>>>;
+
 pub struct Shots {
     pub dir: PathBuf,
     /// Index into [`Shot::ALL`].
@@ -73,7 +76,7 @@ pub struct Shots {
     pub frame: u32,
     /// Set once the capture for this step was requested; holds the outcome
     /// when the screenshot callback has run.
-    pub capture: Option<Arc<Mutex<Option<Result<PathBuf, String>>>>>,
+    pub capture: Option<Capture>,
     pub inject: Option<Inject>,
     pub ids: SampleIds,
     pub saved: Vec<PathBuf>,

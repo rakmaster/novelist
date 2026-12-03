@@ -1,0 +1,235 @@
+{
+  "format_version": 2,
+  "title": "Don Quixote",
+  "author": "Miguel de Cervantes",
+  "roots": [
+    {
+      "id": 2,
+      "title": "Prologue",
+      "synopsis": "The gentleman of La Mancha and his books.",
+      "body": "In a village of La Mancha, whose name I have no wish to recall, there lived not long ago one of those gentlemen who keep a lance in the rack, an old shield, a lean horse and a greyhound for the hunt.\nHe was nearly fifty, of a hardy habit, spare and gaunt-featured, a very early riser and a great lover of the chase. In his idle hours, which were most of the year, he gave himself up to reading books of chivalry with such ardour that he forgot the hunt and even the management of his property.",
+      "children": [],
+      "collapsed": false,
+      "kind": "Matter"
+    },
+    {
+      "id": 3,
+      "title": "Part One: The Road",
+      "synopsis": "The first sally.",
+      "body": "",
+      "children": [
+        {
+          "id": 4,
+          "title": "The Knight Rides Out",
+          "synopsis": "He arms himself and takes a squire.",
+          "body": "One morning before dawn, on one of the hottest days of July, he armed himself in his full armour, mounted Rocinante, took up his lance and rode out through the back gate of the yard without telling anyone.\nHe was well pleased to see with what ease he had made a beginning of his grand purpose. But scarcely did he find himself upon the open plain than a terrible thought struck him: he had never been dubbed a knight.\n“Who knows,” said Don Quixote to himself, “whether, in time to come, some sage will write the true history of my famous deeds?”\n* * *\nHe persuaded a labourer, a neighbour of his and an honest man, to leave his home and serve him as squire. The neighbour, whose name was Sancho Panza, set out riding his ass with a pair of saddlebags and a leather bottle.\n“Mind, your worship,” said Sancho Panza, “not to forget the island you promised me, for I will be equal to governing it, be it ever so big.”",
+          "children": [],
+          "collapsed": false,
+          "kind": "Chapter"
+        },
+        {
+          "id": 5,
+          "title": "The Mills of Montiel",
+          "synopsis": "Giants on the plain. Sancho sees windmills.",
+          "body": "At that moment they came in sight of thirty or forty windmills standing on the plain, and as soon as the knight saw them he turned to his squire.\n“Fortune is arranging matters for us better than we could have hoped,” said Don Quixote. “Look there, friend Sancho Panza, where thirty or more monstrous gaints present themselves. I mean to engage them in battle and slay every one.”\n“What giants?” asked Sancho Panza.\n“Those you see there, with the long arms. Some have them nearly two leagues long.”\n“Look, your worship,” said Sancho. “What we see there are not giants but windmills, and what seem to be their arms are the sails that turn the millstone.”\n“It is easy to see,” replied Don Quixote, “that you are not used to this business of adventures. If you are afraid, go aside and pray, while I engage them in fierce and unequal combat.”\nSo saying, he gave the spur to his steed Rocinante, heedless of the cries his squire sent after him.\n“Fly not, cowards and vile beings,” he shouted, “for a single knight attacks you!”\nA slight breeze at this moment sprang up, and the great sails began to move.\n“Though ye flourish more arms than the giant Briareus,” said Don Quixote, “ye have to reckon with me.”\nHe charged at Rocinante’s fullest gallop and fell upon the first mill that stood in front of him. The wind whirled the sail round with such force that it shivered the lance to pieces, sweeping with it horse and rider, who went rolling over the plain in a sorry condition.\nSancho hastened to his assistance as fast as his ass could go.\n“God bless me!” said Sancho. “Did I not tell your worship to mind what you were about, for they were only windmills?”\n“Hush, friend Sancho,” replied Don Quixote. “The fortunes of war more than any other are liable to frequent fluctuations. That same sage Frestón has turned these giants into mills to rob me of the glory of vanquishing them.”\n“God order it as he may,” said Sancho Panza, and helping him to rise got him up again on Rocinante.",
+          "children": [],
+          "collapsed": false,
+          "kind": "Chapter",
+          "audio_edits": [
+            {
+              "printed": "“What giants?” asked Sancho Panza.",
+              "spoken": "[confused] “What… giants?” asked Sancho Panza."
+            }
+          ],
+          "audio_section": {
+            "title": "",
+            "before": "[long pause]",
+            "after": ""
+          }
+        },
+        {
+          "id": 6,
+          "title": "The Friars on the Road",
+          "synopsis": "Two friars, mistaken for enchanters.",
+          "body": "Two friars of the order of St. Benedict appeared on the road, mounted on two dromedaries, for the mules they rode were not much smaller. They wore travelling spectacles and carried sunshades.\n“Either I am mistaken,” said Don Quixote to his squire, “or this is going to be the most famous adventure that has ever been seen.”\n“This will be worse than the windmills,” said Sancho. “Look, señor, those are friars of St. Benedict.”\n“I have told thee already, Sancho,” replied Don Quixote, “that on the subject of adventures thou knowest little.”",
+          "children": [],
+          "collapsed": false,
+          "kind": "Chapter"
+        }
+      ],
+      "collapsed": false,
+      "kind": "Part"
+    },
+    {
+      "id": 7,
+      "title": "Part Two: The Inn",
+      "synopsis": "A castle, or an inn.",
+      "body": "",
+      "children": [
+        {
+          "id": 8,
+          "title": "A Castle with Four Turrets",
+          "synopsis": "The innkeeper keeps a straight face.",
+          "body": "Toward evening they reached an inn, which Don Quixote at once took for a castle with its four turrets and pinnacles of shining silver, its drawbridge and deep moat.\nThe innkeeper, who was a very fat man and therefore a very peaceful one, came out to meet them and could hardly keep from laughing at the figure before him.",
+          "children": [],
+          "collapsed": false,
+          "kind": "Chapter"
+        }
+      ],
+      "collapsed": false,
+      "kind": "Part"
+    }
+  ],
+  "custom_words": [
+    "Briareus",
+    "Frestón"
+  ],
+  "characters": [
+    {
+      "id": 9,
+      "name": "Don Quixote",
+      "aliases": "Quixote, the knight, his master, Alonso Quixano",
+      "role": "Protagonist",
+      "description": "Nearly fifty, tall, lean and leathery, in his great-grandfather’s armour and a pasteboard visor. Rides the bony Rocinante.",
+      "synopsis": "A country gentleman who has read so many books of chivalry that he sets out to become a knight-errant, righting wrongs that mostly aren’t there.",
+      "notes": "Speaks in the high style of his books. Never doubts himself for long; every defeat is the work of enchanters.",
+      "image": null,
+      "voice_id": "voice-rafael",
+      "voice_direction": "proud, theatrical, old-fashioned"
+    },
+    {
+      "id": 10,
+      "name": "Sancho Panza",
+      "aliases": "Sancho, his squire, the squire",
+      "role": "Squire",
+      "description": "A short, round labourer with a long beard, riding his ass with saddlebags and a leather bottle.",
+      "synopsis": "A neighbour who follows the knight for the promise of an island to govern.",
+      "notes": "Practical, fond of proverbs and of his dinner. Sees windmills where his master sees giants.",
+      "image": null,
+      "voice_id": "voice-tomas",
+      "voice_direction": "earthy, warm, plain-spoken"
+    },
+    {
+      "id": 11,
+      "name": "Dulcinea del Toboso",
+      "aliases": "Dulcinea, Aldonza Lorenzo",
+      "role": "Lady (imagined)",
+      "description": "A farm girl from El Toboso whom the knight has never spoken to.",
+      "synopsis": "",
+      "notes": "",
+      "image": null,
+      "voice_id": "",
+      "voice_direction": ""
+    }
+  ],
+  "world": [
+    {
+      "id": 12,
+      "category": "Locations",
+      "name": "La Mancha",
+      "aliases": "",
+      "description": "Dry high plain south of Madrid: wheat, vines, sheep and windmills.",
+      "notes": ""
+    },
+    {
+      "id": 13,
+      "category": "Locations",
+      "name": "The Plain of Montiel",
+      "aliases": "Montiel, Campo de Montiel, the plain",
+      "description": "Open, windy country of scrub and stubble where the windmills stand in a long row on the ridge.",
+      "notes": "Morning light, wind rising after dawn. The mills have four lattice sails and conical caps."
+    },
+    {
+      "id": 14,
+      "category": "Locations",
+      "name": "El Toboso",
+      "aliases": "Toboso",
+      "description": "Village of Dulcinea, the lady of the knight’s imagination.",
+      "notes": ""
+    },
+    {
+      "id": 15,
+      "category": "Locations",
+      "name": "The Inn",
+      "aliases": "the castle",
+      "description": "A roadside inn the knight takes for a castle.",
+      "notes": ""
+    },
+    {
+      "id": 16,
+      "category": "Animals",
+      "name": "Rocinante",
+      "aliases": "",
+      "description": "The knight’s horse: all skin and bone, named after four days’ thought.",
+      "notes": ""
+    },
+    {
+      "id": 17,
+      "category": "Animals",
+      "name": "Dapple",
+      "aliases": "Sancho’s ass",
+      "description": "Sancho’s grey donkey, much loved.",
+      "notes": ""
+    },
+    {
+      "id": 18,
+      "category": "Themes & Motifs",
+      "name": "Giants and windmills",
+      "aliases": "",
+      "description": "What the knight sees versus what is there.",
+      "notes": ""
+    },
+    {
+      "id": 19,
+      "category": "Timeline",
+      "name": "The first sally",
+      "aliases": "",
+      "description": "July. Rides out alone before dawn; returns beaten.",
+      "notes": ""
+    },
+    {
+      "id": 20,
+      "category": "Research",
+      "name": "Ormsby translation",
+      "aliases": "",
+      "description": "John Ormsby’s 1885 English translation, the basis of this sample.",
+      "notes": ""
+    }
+  ],
+  "genre": "General fiction",
+  "audio": {
+    "narrator_voice_id": "voice-elena",
+    "mode": "Cast",
+    "model_id": "eleven_v4",
+    "stability": "Natural",
+    "rules": [
+      {
+        "find": "Quixote",
+        "say": "Kee-HO-tay",
+        "whole_word": true,
+        "case_sensitive": false
+      }
+    ]
+  },
+  "front": {
+    "cover": null,
+    "subtitle": "A sample book for Wordmill",
+    "publisher": "Wordmill Samples",
+    "copyright": "CreativeCommons",
+    "copyright_year": "",
+    "copyright_holder": "The Wordmill project",
+    "isbn": "",
+    "edition": "Sample edition",
+    "fiction_notice": false,
+    "copyright_custom": ""
+  },
+  "style": {
+    "body_font": "Serif",
+    "chapter_heading": "NumberAndTitle",
+    "heading_align": "Center",
+    "scene_break": "Asterisks",
+    "first_line": "Flush",
+    "justify": false
+  },
+  "next_id": 21
+}

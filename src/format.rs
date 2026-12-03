@@ -29,12 +29,11 @@ pub fn spans(text: &str) -> Vec<(Range<usize>, Style)> {
         if range.is_empty() {
             return;
         }
-        if let Some((r, s)) = out.last_mut() {
-            if *s == style && r.end == range.start {
+        if let Some((r, s)) = out.last_mut()
+            && *s == style && r.end == range.start {
                 r.end = range.end;
                 return;
             }
-        }
         out.push((range, style));
     };
 

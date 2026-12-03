@@ -62,17 +62,25 @@ fn contains(list: &[Range<usize>], pos: usize) -> bool {
     list.get(i).is_some_and(|r| r.start <= pos)
 }
 
-fn build_job(
-    text: &str,
-    wrap: f32,
+/// How editor text looks: its size, its colours (`weak` for the formatting
+/// markers) and whether it's in manuscript layout.
+#[derive(Clone, Copy)]
+struct Look {
     size: f32,
-    spell: Option<&SpellChecker>,
-    highlights: &[Range<usize>],
-    current: Option<&Range<usize>>,
     color: Color32,
     weak: Color32,
     manuscript: bool,
+}
+
+fn build_job(
+    text: &str,
+    wrap: f32,
+    look: Look,
+    spell: Option<&SpellChecker>,
+    highlights: &[Range<usize>],
+    current: Option<&Range<usize>>,
 ) -> LayoutJob {
+    let Look { size, color, weak, manuscript } = look;
     let spans = format::spans(text);
     let span_ranges: Vec<Range<usize>> = spans.iter().map(|s| s.0.clone()).collect();
     let bad = spell.map(|s| s.misspellings(text)).unwrap_or_default();
@@ -211,20 +219,10 @@ pub fn styled_multiline(
     hint: &str,
 ) -> egui::WidgetAtomResponse {
     let tabbed = list_tab(ui, id, text);
-    let color = ui.visuals().text_color();
-    let weak = ui.visuals().weak_text_color();
+    let look =
+        Look { size, color: ui.visuals().text_color(), weak: ui.visuals().weak_text_color(), manuscript: false };
     let mut layouter = |ui: &egui::Ui, text: &dyn TextBuffer, wrap: f32| {
-        let job = build_job(
-            text.as_str(),
-            wrap,
-            size,
-            None,
-            &[],
-            None,
-            color,
-            weak,
-            false,
-        );
+        let job = build_job(text.as_str(), wrap, look, None, &[], None);
         ui.fonts_mut(|f| f.layout_job(job))
     };
     let mut out = egui::TextEdit::multiline(text)
@@ -262,15 +260,17 @@ pub fn body_editor(
     let spell = env.spell;
     let query = env.query;
     let current = env.current.as_ref().filter(|(n, _)| *n == node.id).map(|(_, r)| r.clone());
-    let size = env.font_size;
-    let manuscript = env.manuscript;
-    let color = ui.visuals().text_color();
-    let weak = ui.visuals().weak_text_color();
+    let look = Look {
+        size: env.font_size,
+        color: ui.visuals().text_color(),
+        weak: ui.visuals().weak_text_color(),
+        manuscript: env.manuscript,
+    };
 
     let mut layouter = |ui: &egui::Ui, text: &dyn TextBuffer, wrap: f32| {
         let t = text.as_str();
         let hl = query.map(|q| search::find_in_text(t, q)).unwrap_or_default();
-        let job = build_job(t, wrap, size, spell, &hl, current.as_ref(), color, weak, manuscript);
+        let job = build_job(t, wrap, look, spell, &hl, current.as_ref());
         ui.fonts_mut(|f| f.layout_job(job))
     };
 
@@ -282,10 +282,10 @@ pub fn body_editor(
         });
     }
 
-    let width = if manuscript { (size * COLUMN_EM).min(ui.available_width()) } else { f32::INFINITY };
+    let width = if look.manuscript { (look.size * COLUMN_EM).min(ui.available_width()) } else { f32::INFINITY };
     let out = egui::TextEdit::multiline(&mut node.body)
         .id(id)
-        .font(serif(false, size))
+        .font(serif(false, look.size))
         .desired_width(width)
         .desired_rows(min_rows)
         .lock_focus(true)

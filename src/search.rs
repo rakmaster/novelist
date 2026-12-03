@@ -149,11 +149,10 @@ pub fn replace_all(book: &mut Book, q: &Query, with: &str) -> usize {
 }
 
 pub fn replace_one(book: &mut Book, m: &Match, with: &str) {
-    if let Some(n) = book.find_mut(m.node) {
-        if m.range.end <= n.body.len() {
+    if let Some(n) = book.find_mut(m.node)
+        && m.range.end <= n.body.len() {
             n.body.replace_range(m.range.clone(), with);
         }
-    }
 }
 
 #[cfg(test)]
