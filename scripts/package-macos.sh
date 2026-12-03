@@ -21,14 +21,9 @@ lipo -create -output "$app/Contents/MacOS/Wordmill" \
   "$target_dir/aarch64-apple-darwin/release/Wordmill" \
   "$target_dir/x86_64-apple-darwin/release/Wordmill"
 
-# App icon from the splash artwork.
-iconset=$(mktemp -d)/Wordmill.iconset
-mkdir -p "$iconset"
-for s in 16 32 128 256 512; do
-  sips -z $s $s assets/splash.png --out "$iconset/icon_${s}x${s}.png" >/dev/null
-  sips -z $((s * 2)) $((s * 2)) assets/splash.png --out "$iconset/icon_${s}x${s}@2x.png" >/dev/null
-done
-iconutil -c icns "$iconset" -o "$app/Contents/Resources/Wordmill.icns"
+# App icon: the glass icon for macOS 26 and later, the flat one for older
+# macOS. Both are built by scripts/build-icon.sh and checked in.
+cp assets/icon/Assets.car assets/icon/Wordmill.icns "$app/Contents/Resources/"
 
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -40,6 +35,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>CFBundleIdentifier</key><string>com.github.rakmaster.wordmill</string>
   <key>CFBundleExecutable</key><string>Wordmill</string>
   <key>CFBundleIconFile</key><string>Wordmill</string>
+  <key>CFBundleIconName</key><string>Wordmill</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>${version}</string>
   <key>CFBundleVersion</key><string>${version}</string>

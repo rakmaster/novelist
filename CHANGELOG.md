@@ -12,6 +12,12 @@ below when it changes.
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-03
+
+### Changed
+
+- **A new app icon: a windmill wheel.** On macOS 26 and later it is a layered Liquid Glass icon that follows your icon style (default, dark, clear or tinted); older macOS shows a flat version of the same artwork.
+
 ## [0.4.1] - 2026-12-03
 
 ### Changed
@@ -157,7 +163,8 @@ The original app, as Novelist. Not tagged.
 - Book-wide find and replace.
 - Markdown and plain-text import and export.
 
-[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.4.2...HEAD
+[0.4.2]: https://github.com/rakmaster/wordmill/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/rakmaster/wordmill/compare/v0.3.8...v0.4.1
 [0.3.8]: https://github.com/rakmaster/wordmill/compare/v0.3.7...v0.3.8
 [0.3.7]: https://github.com/rakmaster/wordmill/compare/v0.3.6...v0.3.7
