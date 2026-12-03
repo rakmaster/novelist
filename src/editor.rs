@@ -15,9 +15,7 @@ const INDENT_EM: f32 = 3.0;
 /// Standard manuscript: 6.5" text column at 12 pt = 39 em.
 const COLUMN_EM: f32 = 39.0;
 
-pub const SERIF: &str = "serif";
-pub const SERIF_BOLD: &str = "serif-bold";
-pub const SANS_BOLD: &str = "sans-bold";
+pub use crate::fonts::{SERIF, SERIF_BOLD};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FormatCmd {
@@ -50,31 +48,8 @@ pub struct Env<'a> {
 
 pub fn install_fonts(ctx: &egui::Context) {
     let mut fonts = egui::FontDefinitions::default();
-    fonts.font_data.insert(
-        SERIF.into(),
-        std::sync::Arc::new(egui::FontData::from_static(include_bytes!(
-            "../assets/fonts/CrimsonText-Regular.ttf"
-        ))),
-    );
-    fonts.font_data.insert(
-        SERIF_BOLD.into(),
-        std::sync::Arc::new(egui::FontData::from_static(include_bytes!(
-            "../assets/fonts/CrimsonText-Bold.ttf"
-        ))),
-    );
-    fonts.font_data.insert(
-        SANS_BOLD.into(),
-        std::sync::Arc::new(egui::FontData::from_static(include_bytes!(
-            "../assets/fonts/NotoSans-Bold.ttf"
-        ))),
-    );
     crate::theme::add_system_ui_font(&mut fonts);
-    let fallback = fonts.families[&FontFamily::Proportional].clone();
-    for name in [SERIF, SERIF_BOLD, SANS_BOLD] {
-        let mut list = vec![name.to_string()];
-        list.extend(fallback.iter().cloned());
-        fonts.families.insert(FontFamily::Name(name.into()), list);
-    }
+    crate::fonts::install(&mut fonts);
     ctx.set_fonts(fonts);
 }
 

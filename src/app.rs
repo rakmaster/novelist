@@ -266,6 +266,9 @@ pub struct App {
     settings_open: bool,
     /// Contact details for the title page of Word manuscripts.
     contact: crate::contact::Contact,
+    pdf_open: bool,
+    pdf_size: crate::pdf::PageSize,
+    pdf_chapters_on_right: bool,
     /// Book-wide attribution stats and flagged lines (section, paragraph),
     /// keyed by a hash of everything attribution depends on.
     audio_cache: Option<(u64, crate::audio::Stats, Vec<(NodeId, String)>)>,
@@ -442,6 +445,9 @@ impl App {
             launcher: true,
             recents: crate::recents::load(),
             contact: crate::contact::Contact::load(),
+            pdf_open: false,
+            pdf_size: crate::pdf::PageSize::default(),
+            pdf_chapters_on_right: false,
             launcher_error: String::new(),
             splash_texture: load_splash_texture(&cc.egui_ctx),
             #[cfg(target_os = "macos")]
@@ -771,6 +777,37 @@ impl App {
     fn export_odt(&mut self) {
         let contact = self.contact.clone();
         self.export_file("OpenDocument manuscript", "odt", move |book, path| crate::odt::export(book, &contact, path));
+    }
+
+    fn pdf_window(&mut self, ctx: &egui::Context) {
+        use crate::pdf::{PageSize, PdfLayout};
+        let mut open = self.pdf_open;
+        let mut export = false;
+        egui::Window::new("Export PDF").open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
+            ui.label(egui::RichText::new("Page size").small().weak());
+            egui::ComboBox::from_id_salt("pdf_size").selected_text(self.pdf_size.label()).width(220.0).show_ui(ui, |ui| {
+                for size in PageSize::ALL {
+                    ui.selectable_value(&mut self.pdf_size, size, size.label());
+                }
+            });
+            ui.add_space(6.0);
+            if self.pdf_size.is_print() {
+                ui.label("A print-ready interior: mirrored margins with room for the spine, the author and title at the top of facing pages, and page numbers. Upload the cover to your print service separately.");
+                ui.checkbox(&mut self.pdf_chapters_on_right, "Start each part and chapter on a right-hand page");
+            } else {
+                ui.label("A copy for reading on screen or printing at home, with the cover and page numbers.");
+            }
+            ui.weak("Fonts, headings and scene breaks follow the Book style in the Format tab.");
+            ui.add_space(8.0);
+            export = ui.button("Export…").clicked();
+        });
+        self.pdf_open = open && !export;
+        if export {
+            let mut layout = PdfLayout::new(self.pdf_size);
+            layout.chapters_on_right = self.pdf_size.is_print() && self.pdf_chapters_on_right;
+            let ctx = ctx.clone();
+            self.export_file("PDF", "pdf", move |book, path| crate::pdf::export(&ctx, book, &layout, path));
+        }
     }
 
     fn export_file(
@@ -3168,7 +3205,7 @@ impl App {
         };
         let font_label = |f: BodyFont| match f {
             BodyFont::Serif => "Serif (Crimson Text)",
-            BodyFont::Sans => "Sans serif",
+            BodyFont::Sans => "Sans serif (Noto Sans)",
         };
         combo(ui, "Body font", "style_font", font_label(st.body_font), &mut |ui| {
             for f in [BodyFont::Serif, BodyFont::Sans] {
@@ -3214,9 +3251,14 @@ impl App {
             self.dirty = true;
         }
         ui.add_space(10.0);
-        if ui.button("Export EPUB…").clicked() {
-            self.export_epub();
-        }
+        ui.horizontal(|ui| {
+            if ui.button("Export EPUB…").clicked() {
+                self.export_epub();
+            }
+            if ui.button("Export PDF…").clicked() {
+                self.pdf_open = true;
+            }
+        });
     }
 
     // ---------- dialogs ----------
@@ -5337,6 +5379,7 @@ impl eframe::App for App {
                     MenuAction::ExportEpub => self.export_epub(),
                     MenuAction::ExportDocx => self.export_docx(),
                     MenuAction::ExportOdt => self.export_odt(),
+                    MenuAction::ExportPdf => self.pdf_open = true,
                     MenuAction::ExportMarkdown => self.export(true),
                     MenuAction::ExportText => self.export(false),
                     MenuAction::ExportAudio => {
@@ -5460,6 +5503,10 @@ impl eframe::App for App {
                         self.export_odt();
                         ui.close();
                     }
+                    if ui.button("Export PDF…").clicked() {
+                        self.pdf_open = true;
+                        ui.close();
+                    }
                     if ui.button("Export Markdown…").clicked() {
                         self.export(true);
                         ui.close();
@@ -5554,6 +5601,9 @@ impl eframe::App for App {
         self.generate_confirm_window(&ctx);
         if self.settings_open {
             self.settings_window(&ctx);
+        }
+        if self.pdf_open {
+            self.pdf_window(&ctx);
         }
         self.confirm_window(&ctx);
         if self.goto.is_some() || self.scroll_request.is_some() {

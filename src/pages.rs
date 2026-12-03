@@ -5,11 +5,10 @@
 //! is where pages break on purpose: the cover, title page and copyright each
 //! get a screen, and parts and chapters always start on a fresh one.
 
-use crate::editor::{SANS_BOLD, SERIF, SERIF_BOLD};
 use crate::format;
 use crate::model::{Book, BodyFont, FirstLine, HeadingAlign, Node, NodeId, NodeKind, SceneBreak};
 use eframe::egui::text::{LayoutJob, TextFormat};
-use eframe::egui::{self, Align, Color32, FontFamily, FontId, Galley, Pos2, Rect, Stroke, Vec2, pos2, vec2};
+use eframe::egui::{self, Align, Color32, FontId, Galley, Pos2, Rect, Stroke, Vec2, pos2, vec2};
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Arc;
@@ -126,6 +125,8 @@ pub struct Page {
     pub frags: Vec<Frag>,
     /// The outline section this page shows, for jumping back to the editor.
     pub section: Option<NodeId>,
+    /// A part or chapter starts on this page (no running head in print).
+    pub opens: bool,
 }
 
 pub struct Layout {
@@ -188,22 +189,13 @@ struct Builder<'a> {
 }
 
 impl Builder<'_> {
-    fn family(&self, bold: bool) -> FontFamily {
-        match (self.font, bold) {
-            (BodyFont::Serif, false) => FontFamily::Name(SERIF.into()),
-            (BodyFont::Serif, true) => FontFamily::Name(SERIF_BOLD.into()),
-            (BodyFont::Sans, false) => FontFamily::Proportional,
-            (BodyFont::Sans, true) => FontFamily::Name(SANS_BOLD.into()),
-        }
-    }
-
     fn line_height(&self) -> f32 {
         self.size * 1.45
     }
 
-    fn fmt(&self, size: f32, bold: bool, color: Color32) -> TextFormat {
+    fn fmt(&self, size: f32, bold: bool, italic: bool, color: Color32) -> TextFormat {
         TextFormat {
-            font_id: FontId::new(size, self.family(bold)),
+            font_id: FontId::new(size, crate::fonts::book_family(self.font, bold, italic)),
             color,
             line_height: Some(size * 1.45),
             ..Default::default()
@@ -224,7 +216,7 @@ impl Builder<'_> {
 
     fn simple(&self, text: &str, size: f32, bold: bool, color: Color32, spacing: f32) -> LayoutJob {
         let mut job = LayoutJob::default();
-        let mut f = self.fmt(size, bold, color);
+        let mut f = self.fmt(size, bold, false, color);
         f.extra_letter_spacing = spacing;
         job.append(text, 0.0, f);
         job
@@ -261,8 +253,7 @@ impl Builder<'_> {
                 }
                 text = out;
             }
-            let mut f = self.fmt(self.size, st.bold, INK);
-            f.italics = st.italic;
+            let mut f = self.fmt(self.size, st.bold, st.italic, INK);
             if st.underline {
                 f.underline = Stroke::new(1.0, INK);
             }
@@ -377,22 +368,27 @@ impl Builder<'_> {
     }
 }
 
-/// Lay out the whole book: three front-matter screens, then the text.
+/// Lay out the whole book for a preview device: three front-matter screens,
+/// then the text.
 pub fn paginate(ctx: &egui::Context, book: &Book, device: Device, text: TextSize) -> Layout {
-    let page = device.page();
-    let margin = device.margin();
+    paginate_page(ctx, book, device.page(), device.margin(), device.font() * text.scale())
+}
+
+/// Lay out the whole book on pages of `page` size in points, with `margin`
+/// on each side and body text at `font_size`.
+pub fn paginate_page(ctx: &egui::Context, book: &Book, page: Vec2, margin: Vec2, font_size: f32) -> Layout {
     let width = page.x - 2.0 * margin.x;
     let height = page.y - 2.0 * margin.y;
     let mut b = Builder {
         ctx,
         width,
         height,
-        size: device.font() * text.scale(),
+        size: font_size,
         font: book.style.body_font,
         style: book.style,
         blocks: Vec::new(),
     };
-    let mut pages = vec![Page { kind: PageKind::Cover, frags: Vec::new(), section: None }];
+    let mut pages = vec![Page { kind: PageKind::Cover, frags: Vec::new(), section: None, opens: false }];
     pages.push(title_page(&b, book));
     pages.push(copyright_page(&b, book));
 
@@ -426,7 +422,7 @@ fn title_page(b: &Builder, book: &Book) -> Page {
         let h = g.rect.height();
         frags.push(Frag { galley: g, centered: true, y: b.height - h, from: 0.0, height: h });
     }
-    Page { kind: PageKind::Title, frags, section: None }
+    Page { kind: PageKind::Title, frags, section: None, opens: false }
 }
 
 fn copyright_page(b: &Builder, book: &Book) -> Page {
@@ -436,7 +432,7 @@ fn copyright_page(b: &Builder, book: &Book) -> Page {
     let h = g.rect.height().min(b.height);
     // Sits at the foot of the page, as in most printed books.
     let y = (b.height - h).max(0.0);
-    Page { kind: PageKind::Copyright, frags: vec![Frag { galley: g, centered: false, y, from: 0.0, height: h }], section: None }
+    Page { kind: PageKind::Copyright, frags: vec![Frag { galley: g, centered: false, y, from: 0.0, height: h }], section: None, opens: false }
 }
 
 /// Flow blocks onto pages, splitting paragraphs between rows. Avoids a lone
@@ -448,11 +444,12 @@ fn place(blocks: &[Block], height: f32, line_height: f32) -> Vec<Page> {
     let mut open = false;
     let new_page = |pages: &mut Vec<Page>, section: Option<NodeId>| {
         let n = pages.len() + 1;
-        pages.push(Page { kind: PageKind::Body(n), frags: Vec::new(), section });
+        pages.push(Page { kind: PageKind::Body(n), frags: Vec::new(), section, opens: false });
     };
     for (bi, b) in blocks.iter().enumerate() {
         if let Some(top) = b.new_page {
             new_page(&mut pages, b.section);
+            pages.last_mut().unwrap().opens = true;
             open = true;
             y = top;
         } else if !open {

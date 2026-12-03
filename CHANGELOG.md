@@ -12,6 +12,19 @@ below when it changes.
 
 ## [Unreleased]
 
+## [0.3.5] - 2026-12-03
+
+### Added
+
+- **Export PDF.** File → Export PDF… (or the button under Book style in the Format tab) saves the book as a PDF laid out with the Book style. Pick a page size:
+  - **Letter or A4** for a reading copy to share or print at home: the cover, title page and copyright, then the book, with page numbers.
+  - **5 × 8, 5.25 × 8, 5.5 × 8.5 or 6 × 9 inches** for a print-on-demand interior (KDP, IngramSpark and others): wider inside margins that swap sides on left and right pages, the title at the top of right-hand pages, page numbers counted from the first page of text, and no cover. You can choose to start each part and chapter on a right-hand page; blank pages are added where needed.
+- The PDF has bookmarks for every part and chapter, and its fonts are embedded, so it looks the same everywhere and print services accept it. Text can be searched and copied.
+
+### Changed
+
+- The Format tab now shows italics in the true italic typefaces, so it matches the PDF. The sans serif style uses Noto Sans. Both fonts are under the SIL Open Font License, which allows embedding them in books you sell.
+
 ## [0.3.4] - 2026-12-03
 
 ### Added
@@ -102,7 +115,8 @@ The original app, as Novelist. Not tagged.
 - Book-wide find and replace.
 - Markdown and plain-text import and export.
 
-[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.3.4...HEAD
+[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.3.5...HEAD
+[0.3.5]: https://github.com/rakmaster/wordmill/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/rakmaster/wordmill/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/rakmaster/wordmill/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/rakmaster/wordmill/compare/v0.3.1...v0.3.2
