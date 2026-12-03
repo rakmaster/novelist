@@ -4,7 +4,7 @@
 //! begin or what a line of text means.
 
 use crate::format;
-use crate::model::{Book, BookStyle, Node, NodeKind};
+use crate::model::{Book, BookStyle, Node, NodeId, NodeKind};
 
 /// A stretch of text with one set of inline styles.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -42,6 +42,8 @@ pub enum OpeningKind {
 /// A part or top-level chapter: everything that starts on a new page.
 #[derive(Clone, Debug)]
 pub struct Opening {
+    /// The outline section it comes from.
+    pub id: NodeId,
     pub kind: OpeningKind,
     /// The small line over a chapter title, such as "CHAPTER 3".
     pub label: Option<String>,
@@ -60,7 +62,7 @@ pub fn openings(book: &Book) -> Vec<Opening> {
 
 struct Reader {
     style: BookStyle,
-    numbers: std::collections::HashMap<crate::model::NodeId, String>,
+    numbers: std::collections::HashMap<NodeId, String>,
 }
 
 impl Reader {
@@ -72,6 +74,7 @@ impl Reader {
         if n.kind() == NodeKind::Part {
             let title = n.title.trim().to_string();
             return Opening {
+                id: n.id,
                 kind: OpeningKind::Part,
                 label: None,
                 title: Some(title.clone()),
@@ -92,7 +95,7 @@ impl Reader {
         let mut body = blocks(&n.body);
         nested(&n.children, &mut body);
         let kind = if n.kind() == NodeKind::Matter { OpeningKind::Matter } else { OpeningKind::Chapter };
-        Opening { kind, label, title, contents_title, blocks: body, children: Vec::new() }
+        Opening { id: n.id, kind, label, title, contents_title, blocks: body, children: Vec::new() }
     }
 }
 
