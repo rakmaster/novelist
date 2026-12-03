@@ -10,6 +10,9 @@ impl App {
         self.manuscript_format = s.manuscript_layout;
         ctx.set_theme(egui::ThemePreference::from(s.theme));
         self.spell_on = s.spellcheck;
+        self.grammar_on = s.grammar;
+        self.grammar_off = s.grammar_off.clone();
+        self.grammar.set_off_rules(&self.grammar_off);
         self.format_device = s.format_device;
         self.format_text = s.format_text;
         self.format_thumbs = s.format_thumbnails;
@@ -26,6 +29,8 @@ impl App {
             manuscript_layout: self.manuscript_format,
             theme: ctx.options(|o| o.theme_preference).into(),
             spellcheck: self.spell_on,
+            grammar: self.grammar_on,
+            grammar_off: self.grammar_off.clone(),
             format_device: self.format_device,
             format_text: self.format_text,
             format_thumbnails: self.format_thumbs,
@@ -114,6 +119,34 @@ impl App {
         });
     }
 
+    fn grammar_ui(&mut self, ui: &mut egui::Ui) {
+        ui.checkbox(&mut self.grammar_on, "Check grammar as you type");
+        explain(
+            ui,
+            "Underlines grammar and punctuation problems in blue. Right-click one to see what's wrong and fix it. \
+             Checking happens on this Mac with Harper; nothing is sent anywhere.",
+        );
+        ui.add_space(12.0);
+        ui.label(egui::RichText::new("Checks you turned off").strong());
+        if self.grammar_off.is_empty() {
+            explain(ui, "None. To turn a check off, right-click a problem it found and choose Turn off this check.");
+            return;
+        }
+        let mut back_on = None;
+        for rule in &self.grammar_off {
+            ui.horizontal(|ui| {
+                ui.label(crate::grammar::rule_title(rule));
+                if ui.small_button("Turn back on").clicked() {
+                    back_on = Some(rule.clone());
+                }
+            });
+        }
+        if let Some(rule) = back_on {
+            self.grammar_off.retain(|r| *r != rule);
+            self.grammar.set_off_rules(&self.grammar_off);
+        }
+    }
+
     fn settings_page(&mut self, ui: &mut egui::Ui) {
         let topic = self.settings_topic;
         ui.heading(topic.title());
@@ -133,6 +166,7 @@ impl App {
                     "Underlines words the dictionary doesn't know. Character and place names are always known.",
                 );
             }
+            Topic::Grammar => self.grammar_ui(ui),
             Topic::Appearance => {
                 ui.horizontal(|ui| {
                     ui.label("Theme");
