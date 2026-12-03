@@ -12,6 +12,16 @@ below when it changes.
 
 ## [Unreleased]
 
+## [0.3.7] - 2026-12-03
+
+### Added
+
+- **Import OpenDocument (.odt) files**, from LibreOffice and other OpenDocument editors. They import the same way as Word documents: headings become parts and chapters (or "Chapter 3" and "Prologue" lines in documents without headings), and italics, bold, underlining, lists, scene breaks and extra spaces are kept. Footnotes, comments, tracked deletions, images and tables of contents are left out. A manuscript exported from Wordmill as ODT comes back with the same outline and text.
+
+### Changed
+
+- File → Import Word document… is now **Import Word or ODT document…**, and the start screen's Import Word… button is now **Import…**. Both accept .docx and .odt files.
+
 ## [0.3.6] - 2026-12-03
 
 ### Added
@@ -125,7 +135,8 @@ The original app, as Novelist. Not tagged.
 - Book-wide find and replace.
 - Markdown and plain-text import and export.
 
-[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.3.6...HEAD
+[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.3.7...HEAD
+[0.3.7]: https://github.com/rakmaster/wordmill/compare/v0.3.6...v0.3.7
 [0.3.6]: https://github.com/rakmaster/wordmill/compare/v0.3.5...v0.3.6
 [0.3.5]: https://github.com/rakmaster/wordmill/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/rakmaster/wordmill/compare/v0.3.3...v0.3.4

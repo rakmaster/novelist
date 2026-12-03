@@ -187,7 +187,7 @@ enum ImportMode {
 enum Pending {
     New,
     Open,
-    ImportDocx,
+    ImportDocument,
     Quit,
     /// Open a saved version as an unsaved copy.
     OpenVersion(Box<Book>, String),
@@ -739,12 +739,17 @@ impl App {
         }
     }
 
-    /// Open a Word document as a new, unsaved book.
-    fn import_docx(&mut self) {
-        let Some(path) = rfd::FileDialog::new().add_filter("Word document", &["docx"]).pick_file() else {
+    /// Open a Word or OpenDocument file as a new, unsaved book.
+    fn import_document(&mut self) {
+        let Some(path) = rfd::FileDialog::new()
+            .add_filter("Word or OpenDocument", &["docx", "odt"])
+            .pick_file()
+        else {
             return;
         };
-        match crate::docx_import::import(&path) {
+        let odt = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("odt"));
+        let result = if odt { crate::odt_import::import(&path) } else { crate::docx_import::import(&path) };
+        match result {
             Ok(imported) => {
                 let count = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
                 let mut message = format!("Imported \u{201C}{}\u{201D}: ", imported.book.title);
@@ -874,7 +879,7 @@ impl App {
         match action {
             Pending::New => self.load_book(Book::default(), None),
             Pending::Open => self.open_dialog(),
-            Pending::ImportDocx => self.import_docx(),
+            Pending::ImportDocument => self.import_document(),
             Pending::OpenVersion(book, label) => {
                 self.load_book(*book, None);
                 self.message = format!("Opened a copy of \u{201C}{label}\u{201D}. Save asks where to put it.");
@@ -5207,8 +5212,8 @@ impl App {
                 ui.spacing_mut().item_spacing.x = 12.0;
                 new_clicked = pill(ui, "New book", true).clicked();
                 open_clicked = pill(ui, "Open\u{2026}", false).clicked();
-                import_clicked = pill(ui, "Import Word\u{2026}", false)
-                    .on_hover_text("Open a .docx manuscript as a new book")
+                import_clicked = pill(ui, "Import\u{2026}", false)
+                    .on_hover_text("Open a Word (.docx) or LibreOffice (.odt) manuscript as a new book")
                     .clicked();
             });
 
@@ -5292,7 +5297,7 @@ impl App {
         } else if open_clicked {
             self.open_dialog();
         } else if import_clicked {
-            self.import_docx();
+            self.import_document();
         } else if let Some(p) = to_remove {
             crate::recents::remove(&mut self.recents, &p);
         } else if let Some(p) = to_open {
@@ -5414,7 +5419,7 @@ impl eframe::App for App {
                         self.save(true);
                     }
                     MenuAction::Import => self.import_open = true,
-                    MenuAction::ImportDocx => self.request(&ctx, Pending::ImportDocx),
+                    MenuAction::ImportDocument => self.request(&ctx, Pending::ImportDocument),
                     MenuAction::ExportEpub => self.export_epub(),
                     MenuAction::ExportDocx => self.export_docx(),
                     MenuAction::ExportOdt => self.export_odt(),
@@ -5525,8 +5530,8 @@ impl eframe::App for App {
                         self.save(true);
                         ui.close();
                     }
-                    if ui.button("Import Word document…").clicked() {
-                        self.request(&ctx, Pending::ImportDocx);
+                    if ui.button("Import Word or ODT document…").clicked() {
+                        self.request(&ctx, Pending::ImportDocument);
                         ui.close();
                     }
                     if ui.button("Import outline & notes…").clicked() {
