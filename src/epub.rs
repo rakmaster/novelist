@@ -201,7 +201,6 @@ fn nav(docs: &[Doc], toc: &[TocEntry], first_text: usize) -> String {
         body.push_str("<li><a epub:type=\"cover\" href=\"cover.xhtml\">Cover</a></li>\n");
     }
     body.push_str("<li><a epub:type=\"titlepage\" href=\"title.xhtml\">Title Page</a></li>\n");
-    body.push_str("<li><a epub:type=\"toc\" href=\"nav.xhtml\">Contents</a></li>\n");
     if let Some(d) = docs.get(first_text) {
         let _ = writeln!(body, "<li><a epub:type=\"bodymatter\" href=\"{}\">Start</a></li>", d.file);
     }
@@ -563,6 +562,10 @@ mod tests {
             "<a href=\"text002.xhtml\">Part One</a>\n<ol>\n<li><a href=\"text003.xhtml\">Chapter 1: The Windmills</a>"
         ));
         assert!(nav.contains("epub:type=\"bodymatter\" href=\"text001.xhtml\""));
+        // Every link in the contents must be a file in the reading order (epubcheck RSC-011).
+        for href in nav.split("href=\"").skip(1).map(|h| &h[..h.find('"').unwrap()]).filter(|h| h.ends_with(".xhtml")) {
+            assert!(opf.contains(&format!("href=\"{href}\" media-type=\"application/xhtml+xml\"/>")), "{href}");
+        }
     }
 
     #[test]
