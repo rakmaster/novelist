@@ -12,14 +12,14 @@ target_dir=$(cargo metadata --no-deps --format-version 1 | python3 -c 'import js
 
 rustup target add "${targets[@]}" >/dev/null
 for t in "${targets[@]}"; do
-  cargo build --release --locked --target "$t"
+  cargo build --profile dist --locked --target "$t"
 done
 
 app=dist/Wordmill.app
 rm -rf dist && mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 lipo -create -output "$app/Contents/MacOS/Wordmill" \
-  "$target_dir/aarch64-apple-darwin/release/Wordmill" \
-  "$target_dir/x86_64-apple-darwin/release/Wordmill"
+  "$target_dir/aarch64-apple-darwin/dist/Wordmill" \
+  "$target_dir/x86_64-apple-darwin/dist/Wordmill"
 
 # App icon: the glass icon for macOS 26 and later, the flat one for older
 # macOS. Both are built by scripts/build-icon.sh and checked in.

@@ -1,6 +1,6 @@
 [package]
 name = "Wordmill"
-version = "0.4.3"
+version = "0.4.4"
 description = "A desktop novel-writing app with ebook layout and audiobook drafts"
 repository = "https://github.com/rakmaster/wordmill"
 edition = "2024"
@@ -25,3 +25,14 @@ harper-core = { version = "3.2.0", default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 muda = "0.17"
+
+[profile.release]
+# Leave debug symbols out of the app: about a sixth of its size.
+strip = true
+
+# The downloadable app (scripts/package-macos.sh): whole-program optimisation
+# makes it about a fifth smaller again, at the cost of a slower build.
+[profile.dist]
+inherits = "release"
+lto = true
+codegen-units = 1

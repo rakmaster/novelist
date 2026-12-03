@@ -12,6 +12,7 @@ Grouped by where they live in the app. Each release's details are in [CHANGELOG.
 - **Editor** — one section at a time, with bold, italic, underline, headings and lists. Manuscript layout (double-spaced, first-line indent) is optional.
 - **Front matter** — Cover, Title page and Copyright are pinned above every outline and aren't counted as words. The copyright page offers All rights reserved, Creative Commons, Public domain or your own text, and fills in the year, author, ISBN and edition.
 - **Spelling** — an offline dictionary that already knows your character and place names, with right-click suggestions, ignore, add to dictionary, and possessives (`Ragman's`, `Ragmans'`).
+- **Grammar** — offline grammar and punctuation checking with [Harper](https://writewithharper.com), underlined in blue. Right-click for fixes, ignore an issue, or turn a check off. Tuned for fiction: style advice and checks that trip over dialogue are left out, and names are never flagged.
 - **Find & Replace** — book-wide, with highlighted matches and a jump to each section.
 - **Counts** — words and estimated pages (250 words a page) in the status bar, leaving out the front matter.
 
@@ -49,8 +50,9 @@ Grouped by where they live in the app. Each release's details are in [CHANGELOG.
 ### The app
 
 - **Layout** — Edit and Format tabs; an icon rail on the left of Edit for Text, Characters, Background, Audio and History.
-- **Settings** — topics on the left (Editor, Appearance, Manuscripts, Export, Audio service) with a search box, and each topic's settings on the right. Everything saves as soon as it changes and is remembered between launches.
+- **Settings** — topics on the left (Editor, Grammar, Appearance, Manuscripts, Export, Audio service) with a search box, and each topic's settings on the right. Everything saves as soon as it changes and is remembered between launches.
 - **Menus** — native File, Edit and Settings… (⌘,) menus on macOS; in-window menus elsewhere.
+- **Icon** — a windmill wheel; a layered Liquid Glass icon on macOS 26 that follows the system icon style. `scripts/build-icon.sh` redraws it.
 
 ## Build & Run
 

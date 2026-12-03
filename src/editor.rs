@@ -75,7 +75,8 @@ struct Checks<'a> {
     grammar: Option<&'a GrammarChecker>,
 }
 
-/// Grammar is underlined in blue, spelling in red, as most editors do.
+/// Spelling is underlined in red and grammar in blue, as most editors do.
+const SPELLING_RED: Color32 = Color32::from_rgb(220, 50, 50);
 const GRAMMAR_BLUE: Color32 = Color32::from_rgb(40, 110, 225);
 
 /// How editor text looks: its size, its colours (`weak` for the formatting
@@ -92,21 +93,14 @@ fn build_job(
     text: &str,
     wrap: f32,
     look: Look,
-    checks: Checks,
     highlights: &[Range<usize>],
     current: Option<&Range<usize>>,
 ) -> LayoutJob {
     let Look { size, color, weak, manuscript } = look;
     let spans = format::spans(text);
     let span_ranges: Vec<Range<usize>> = spans.iter().map(|s| s.0.clone()).collect();
-    let bad = checks.spell.map(|s| s.misspellings(text)).unwrap_or_default();
-    let mut grammar: Vec<Range<usize>> =
-        checks.grammar.map(|g| g.issues(text)).unwrap_or_default().into_iter().map(|f| f.range).collect();
-    // Overlapping issues would confuse the lookup below; keep the first.
-    grammar.dedup_by(|b, a| b.start < a.end);
-
     let mut points = vec![0, text.len()];
-    for r in span_ranges.iter().chain(&bad).chain(&grammar).chain(highlights) {
+    for r in span_ranges.iter().chain(highlights) {
         points.push(r.start);
         points.push(r.end);
     }
@@ -142,11 +136,6 @@ fn build_job(
         };
         if style.underline && !style.marker {
             fmt.underline = Stroke::new(1.0, color);
-        }
-        if !style.marker && contains(&bad, a) {
-            fmt.underline = Stroke::new(1.5, Color32::from_rgb(220, 50, 50));
-        } else if !style.marker && contains(&grammar, a) {
-            fmt.underline = Stroke::new(1.5, GRAMMAR_BLUE);
         }
         if current.is_some_and(|c| c.start <= a && a < c.end) {
             fmt.background = Color32::from_rgb(255, 150, 40);
@@ -184,6 +173,51 @@ fn flags(text: &str, checks: Checks) -> Vec<Flag> {
     let spelling = checks.spell.map(|s| s.misspellings(text)).unwrap_or_default().into_iter().map(Flag::Spelling);
     let grammar = checks.grammar.map(|g| g.issues(text)).unwrap_or_default().into_iter().map(Flag::Grammar);
     spelling.chain(grammar).collect()
+}
+
+/// Char ranges to underline and their colours. Spelling wins where a word
+/// has both, and overlapping grammar issues keep the first.
+fn marks(text: &str, checks: Checks) -> Vec<(Range<usize>, Color32)> {
+    let chars = |r: Range<usize>| byte_to_char(text, r.start)..byte_to_char(text, r.end);
+    let mut out: Vec<(Range<usize>, Color32)> = Vec::new();
+    for f in flags(text, checks) {
+        let color = match f {
+            Flag::Spelling(_) => SPELLING_RED,
+            Flag::Grammar(_) => GRAMMAR_BLUE,
+        };
+        let r = chars(f.range().clone());
+        if !out.iter().any(|(o, _)| o.start < r.end && r.start < o.end) {
+            out.push((r, color));
+        }
+    }
+    out
+}
+
+/// Draw `marks` a little below the baseline of their words. egui's own
+/// underline sits at the bottom of the line, which in double spacing is
+/// nearer the next line than the word it marks.
+fn paint_marks(ui: &egui::Ui, galley: &egui::Galley, origin: egui::Pos2, marks: &[(Range<usize>, Color32)], size: f32) {
+    if marks.is_empty() {
+        return;
+    }
+    let painter = ui.painter();
+    let drop = (size * 0.2).max(2.0);
+    let mut first = 0; // char index of the row's first glyph
+    for row in &galley.rows {
+        let n = row.glyphs.len();
+        for (r, color) in marks {
+            let (s, e) = (r.start.max(first), r.end.min(first + n));
+            if s >= e {
+                continue;
+            }
+            let (a, b) = (&row.glyphs[s - first], &row.glyphs[e - 1 - first]);
+            let y = origin.y + row.pos.y + a.pos.y + drop;
+            let x0 = origin.x + row.pos.x + a.pos.x;
+            let x1 = origin.x + row.pos.x + b.pos.x + b.advance_width;
+            painter.hline(x0..=x1, y, Stroke::new(1.5, *color));
+        }
+        first += row.char_count_including_newline().0;
+    }
 }
 
 fn byte_to_char(s: &str, b: usize) -> usize {
@@ -267,7 +301,7 @@ pub fn styled_multiline(
     let look =
         Look { size, color: ui.visuals().text_color(), weak: ui.visuals().weak_text_color(), manuscript: false };
     let mut layouter = |ui: &egui::Ui, text: &dyn TextBuffer, wrap: f32| {
-        let job = build_job(text.as_str(), wrap, look, Checks::default(), &[], None);
+        let job = build_job(text.as_str(), wrap, look, &[], None);
         ui.fonts_mut(|f| f.layout_job(job))
     };
     let mut out = egui::TextEdit::multiline(text)
@@ -316,7 +350,7 @@ pub fn body_editor(
     let mut layouter = |ui: &egui::Ui, text: &dyn TextBuffer, wrap: f32| {
         let t = text.as_str();
         let hl = query.map(|q| search::find_in_text(t, q)).unwrap_or_default();
-        let job = build_job(t, wrap, look, checks, &hl, current.as_ref());
+        let job = build_job(t, wrap, look, &hl, current.as_ref());
         ui.fonts_mut(|f| f.layout_job(job))
     };
 
@@ -337,6 +371,8 @@ pub fn body_editor(
         .lock_focus(true)
         .layouter(&mut layouter)
         .show(ui);
+
+    paint_marks(ui, &out.galley, out.galley_pos, &marks(&node.body, checks), look.size);
 
     // Screenshot mode asks where the first misspelled word is drawn.
     if let Some(spell) = spell
