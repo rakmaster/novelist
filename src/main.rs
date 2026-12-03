@@ -3,6 +3,7 @@ mod audio;
 mod autosave;
 mod contact;
 mod docx;
+mod docx_import;
 mod editor;
 mod elevenlabs;
 mod epub;

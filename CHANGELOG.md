@@ -12,6 +12,16 @@ below when it changes.
 
 ## [Unreleased]
 
+## [0.3.6] - 2026-12-03
+
+### Added
+
+- **Import Word documents.** File → Import Word document… (or Import Word… on the start screen) opens a .docx manuscript as a new book. Word's heading styles become parts and chapters, with a top level that has no text of its own read as parts. Lower headings become subheadings in the text. Documents without heading styles are split at lines such as "Chapter 3", "Part Two: The Inn" and "Prologue". Italics, bold, underlining, bulleted and numbered lists, and scene breaks (`#`, `***`, `* * *`) are kept. Text before the first heading goes in a "Front matter" section, so nothing is lost. Deleted tracked changes, comments, footnotes and images are left out. A manuscript exported from Wordmill comes back with the same outline and text.
+
+### Changed
+
+- File → Import… is now **Import outline & notes…**, to tell it apart from Word import. It works as before.
+
 ## [0.3.5] - 2026-12-03
 
 ### Added
@@ -115,7 +125,8 @@ The original app, as Novelist. Not tagged.
 - Book-wide find and replace.
 - Markdown and plain-text import and export.
 
-[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.3.5...HEAD
+[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.3.6...HEAD
+[0.3.6]: https://github.com/rakmaster/wordmill/compare/v0.3.5...v0.3.6
 [0.3.5]: https://github.com/rakmaster/wordmill/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/rakmaster/wordmill/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/rakmaster/wordmill/compare/v0.3.2...v0.3.3

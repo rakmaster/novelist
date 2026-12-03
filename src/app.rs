@@ -187,6 +187,7 @@ enum ImportMode {
 enum Pending {
     New,
     Open,
+    ImportDocx,
     Quit,
     /// Open a saved version as an unsaved copy.
     OpenVersion(Box<Book>, String),
@@ -738,6 +739,36 @@ impl App {
         }
     }
 
+    /// Open a Word document as a new, unsaved book.
+    fn import_docx(&mut self) {
+        let Some(path) = rfd::FileDialog::new().add_filter("Word document", &["docx"]).pick_file() else {
+            return;
+        };
+        match crate::docx_import::import(&path) {
+            Ok(imported) => {
+                let count = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+                let mut message = format!("Imported \u{201C}{}\u{201D}: ", imported.book.title);
+                if imported.parts > 0 {
+                    message.push_str(&count(imported.parts, "part", "parts"));
+                    message.push_str(", ");
+                }
+                message.push_str(&count(imported.chapters, "chapter", "chapters"));
+                message.push('.');
+                if imported.front_matter {
+                    message.push_str(" Text before the first heading is in \u{201C}Front matter\u{201D}.");
+                }
+                message.push_str(" Save asks where to put the book.");
+                self.load_book(imported.book, None);
+                self.dirty = true;
+                self.message = message;
+            }
+            Err(e) => {
+                self.message = format!("Import failed: {e}");
+                self.launcher_error = self.message.clone();
+            }
+        }
+    }
+
     fn open_recent(&mut self, path: PathBuf) {
         match self.read_book(&path) {
             Ok(()) => crate::recents::push(&mut self.recents, path),
@@ -843,6 +874,7 @@ impl App {
         match action {
             Pending::New => self.load_book(Book::default(), None),
             Pending::Open => self.open_dialog(),
+            Pending::ImportDocx => self.import_docx(),
             Pending::OpenVersion(book, label) => {
                 self.load_book(*book, None);
                 self.message = format!("Opened a copy of \u{201C}{label}\u{201D}. Save asks where to put it.");
@@ -4974,7 +5006,7 @@ impl App {
         let mut do_import = false;
         let mut load_file = false;
         let mut cancel = false;
-        egui::Window::new("Import")
+        egui::Window::new("Import outline & notes")
             .open(&mut open)
             .collapsible(false)
             .default_size([620.0, 420.0])
@@ -5150,6 +5182,7 @@ impl App {
 
         let mut new_clicked = false;
         let mut open_clicked = false;
+        let mut import_clicked = false;
         let mut to_open: Option<PathBuf> = None;
         let mut to_remove: Option<PathBuf> = None;
 
@@ -5174,6 +5207,9 @@ impl App {
                 ui.spacing_mut().item_spacing.x = 12.0;
                 new_clicked = pill(ui, "New book", true).clicked();
                 open_clicked = pill(ui, "Open\u{2026}", false).clicked();
+                import_clicked = pill(ui, "Import Word\u{2026}", false)
+                    .on_hover_text("Open a .docx manuscript as a new book")
+                    .clicked();
             });
 
             ui.add_space(40.0);
@@ -5255,6 +5291,8 @@ impl App {
             self.load_book(Book::default(), None);
         } else if open_clicked {
             self.open_dialog();
+        } else if import_clicked {
+            self.import_docx();
         } else if let Some(p) = to_remove {
             crate::recents::remove(&mut self.recents, &p);
         } else if let Some(p) = to_open {
@@ -5376,6 +5414,7 @@ impl eframe::App for App {
                         self.save(true);
                     }
                     MenuAction::Import => self.import_open = true,
+                    MenuAction::ImportDocx => self.request(&ctx, Pending::ImportDocx),
                     MenuAction::ExportEpub => self.export_epub(),
                     MenuAction::ExportDocx => self.export_docx(),
                     MenuAction::ExportOdt => self.export_odt(),
@@ -5486,7 +5525,11 @@ impl eframe::App for App {
                         self.save(true);
                         ui.close();
                     }
-                    if ui.button("Import…").clicked() {
+                    if ui.button("Import Word document…").clicked() {
+                        self.request(&ctx, Pending::ImportDocx);
+                        ui.close();
+                    }
+                    if ui.button("Import outline & notes…").clicked() {
                         self.import_open = true;
                         ui.close();
                     }
