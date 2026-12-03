@@ -4,25 +4,53 @@ A desktop novel-writing app built in Rust with [egui](https://github.com/emilk/e
 
 ## Features
 
-- **Edit and Format tabs** — Edit is where you write, one section at a time. Format shows the book the way readers will see it.
-- **Icon rail** — on the left of the Edit tab: Text, Characters, Background and Audio setup. Each icon's name appears after the pointer rests on it for three seconds.
-- **Outline editor** — sections arranged in a tree with drag-and-drop rearrangement, collapse/expand, and chapter numbering, all in one sans-serif font.
-- **Front matter** — Cover, Title page and Copyright are pinned above the outline in every book. They can't be moved or deleted, and their words aren't counted. Cover takes a JPG or PNG (chosen or dropped). Title page holds title, subtitle, author and publisher. Copyright offers All rights reserved, Creative Commons, Public domain or custom text, and fills in the year, author, ISBN and edition.
-- **Format tab** — a page-by-page preview of the ebook on a phone, e-reader or tablet at small, medium or large text, with a collapsible column of page thumbnails. The cover, title page and copyright each get their own screen, every part and chapter starts on a new screen, and lone first or last lines are avoided. A Book style panel sets the body font, chapter heading (number and title, title only, number only), heading alignment, scene-break symbol, first-paragraph style and justification; these are saved with the book for EPUB export. Double-click a page to edit it.
-- **Word and page counts** — the status bar shows your words and an estimated page count (250 words a page), both excluding the front matter. The Format toolbar shows how many screens the book fills on the chosen device.
-- **Characters & Background** — side views for character sheets (with portraits) and world entries, each searchable from the manuscript via mentions.
-- **Spellcheck** — offline dictionary with character/world names automatically recognized, right-click suggestions, ignore-for-session, add-to-dictionary, and smart handling of possessives (`Ragman's`, `Ragmans'`).
-- **Find & Replace** — book-wide search with match highlighting and section jumping.
-- **Import & Export** — open a Word (.docx) or OpenDocument (.odt) manuscript as a new book, with its headings as parts and chapters and its italics, bold and lists kept; import Markdown or plain text into an outline; export the book as an EPUB 3 ebook laid out like the Format tab (cover, title page, copyright, a new screen for each part and chapter, the Book style, and a table of contents), as a Word (.docx) or OpenDocument (.odt) manuscript in standard manuscript format for agents and editors (with optional contact details from Settings on the title page), as a PDF reading copy (Letter or A4) or print-ready interior (5 × 8 to 6 × 9 inches, with mirrored margins, running heads and embedded fonts), or back to Markdown or plain text.
-- **Audio setup** — the microphone icon in the rail, with two pages: **Setup** and **Review and generate**. Setup holds the narrator voice, narration mode (one narrator performing everyone via audio tags, or a full cast), stability (Creative / Natural / Robust), **Pronunciation and emphasis** rules and the cast. Rules (Find → Say as, with whole-word and match-case options) respell names or add emphasis or tags wherever a phrase appears, in all automatically spoken text. Every character gets a card with name, description, voice direction and a searchable voice picker with ▶ sample playback; add new characters from the same page. The connection status, an **Audio service…** button and **? Help** sit at the top. Help is a live checklist of the whole workflow (connect, narration, voices, review, optional export, generate) that shows each step's progress and has a button to jump to it.
-- **Audio service (Settings)** — choose ElevenLabs, get and save a restricted API key (kept in your config folder, not the book file, or read from `ELEVENLABS_API_KEY`), and check it. The built-in guide lists the only permissions Wordmill needs.
-- **Review and generate** — shows each section as it will be spoken. Dialogue is attributed automatically (speech verbs, action beats, then back-and-forth); guesses are highlighted with a one-click ✔ Confirm, Next/Previous steps through them book-wide, and a dropdown fixes any line's speaker. **Generate audio** sends a section (or **Generate all…**) to ElevenLabs Text to Dialogue after showing the character/credit cost, saves one MP3 per section in a `<book> audio` folder beside the book, plays it in the app, and marks it out of date when the text, speakers, voices or stability change. Export still writes a review script plus the raw request files.
-- **Audio text** — the audiobook can say things differently from the printed book, and it's all saved in the one `.novel` file. Hover a paragraph in Review and choose **Edit for audio** to write how it should be performed: audio tags like `[whispers]`, "quotes" or CAPS for emphasis, extra punctuation for beats. Speakers still come from the printed text; if the dialogue in your version doesn't line up with the printed paragraph, the narrator reads all of it and Review says so. If you later edit the printed paragraph, its audio version is kept but marked out of date (with the old text, and **Keep audio version**, **Edit** or **Discard**) and counts as something to review; audio versions of deleted paragraphs are listed at the end of the section. **Section audio**, under each section's heading, sets a spoken title and narrator lines before and after the section (e.g. `[long pause]`).
-- **Autosave** — a book with a file saves itself 10 seconds after a change, when you switch to another app, and before quitting or opening another book. Writes go through a temporary file, so a crash mid-save can't damage the book. Untitled books wait for Save.
-- **File format** — `.novel` files record their format version. A book saved by a newer Wordmill opens with a warning, and saving asks for a new file so nothing the older app doesn't understand is lost.
-- **History** — the clock icon in the rail. Save a named version of the book at any time; Wordmill also keeps the book as it was before the first save of each day (the newest 30 of those). Versions are complete `.novel` files in a `<book> versions` folder next to the book. Pick one to compare it with the book now, section by section with word-level changes, then restore a section, put back a removed one, restore the whole version, or open it as a copy.
-- **Settings** — editor font size, manuscript layout (double-spaced, first-line indent), theme, and the audio service.
-- **Native macOS menus** — File, Edit, and Settings… (⌘,) live in the Apple menu bar; in-window menus on other platforms.
+Grouped by where they live in the app. Each release's details are in [CHANGELOG.md](CHANGELOG.md).
+
+### Writing
+
+- **Outline** — parts, chapters and scenes in a tree. Drag to rearrange, collapse what you aren't working on, and let chapter numbers follow.
+- **Editor** — one section at a time, with bold, italic, underline, headings and lists. Manuscript layout (double-spaced, first-line indent) is optional.
+- **Front matter** — Cover, Title page and Copyright are pinned above every outline and aren't counted as words. The copyright page offers All rights reserved, Creative Commons, Public domain or your own text, and fills in the year, author, ISBN and edition.
+- **Spelling** — an offline dictionary that already knows your character and place names, with right-click suggestions, ignore, add to dictionary, and possessives (`Ragman's`, `Ragmans'`).
+- **Find & Replace** — book-wide, with highlighted matches and a jump to each section.
+- **Counts** — words and estimated pages (250 words a page) in the status bar, leaving out the front matter.
+
+### Story notes
+
+- **Characters** — sheets with portraits, other names, role, description, synopsis and notes. Search the manuscript for every mention.
+- **Background** — world entries (places, timeline, research…) by category, with other names, searchable the same way.
+
+### Formatting
+
+- **Format tab** — the book as an ebook on a phone, e-reader or tablet at three text sizes, with page thumbnails. Every part and chapter starts a new screen and lone first or last lines are avoided. Double-click a page to edit it.
+- **Book style** — body font (Crimson Text or Noto Sans), chapter heading, alignment, scene-break symbol, first-paragraph style and justification. Saved with the book and used by the EPUB and PDF.
+
+### Import & Export
+
+- **Import** — open a Word (.docx) or OpenDocument (.odt) manuscript as a new book: headings become parts and chapters, and italics, bold, lists and scene breaks come with it. Outlines, characters and background notes can also be pasted or loaded from Markdown or plain text.
+- **EPUB** — an EPUB 3 ebook laid out like the Format tab, with a table of contents.
+- **PDF** — a reading copy at Letter or A4, or a print-ready interior at 5 × 8 to 6 × 9 inches with mirrored margins, running heads, page numbers, optional right-hand chapter openings, bookmarks and embedded fonts.
+- **Manuscripts** — Word and OpenDocument files in standard manuscript format for agents and editors, with optional contact details on the title page.
+- **Markdown and plain text** — export the whole book as either.
+
+### Audio (with an ElevenLabs account)
+
+- **Setup** — one narrator performing everyone, or a full cast; voices picked from a searchable list with samples; stability; pronunciation and emphasis rules; and a Help checklist that tracks each step.
+- **Review and generate** — each section as it will be spoken, with dialogue attributed automatically and guesses to confirm. Generate a section or the whole book after seeing the cost; one MP3 per section is saved beside the book and marked out of date when anything it depends on changes.
+- **Audio text** — rewrite a paragraph just for the recording (audio tags, emphasis, pauses), and add spoken titles and lines before or after a section. Rewrites of edited paragraphs are flagged for review.
+- **Audio service** — a restricted API key, kept in your config folder (not the book) or read from `ELEVENLABS_API_KEY`.
+
+### Files
+
+- **Autosave** — a saved book saves itself 10 seconds after a change, when you switch apps, and before quitting or opening another book, writing through a temporary file so a crash can't damage it.
+- **History** — save named versions, plus an automatic one before the first save of each day (the newest 30). Compare any version with the book now, section by section, and restore a section, the whole version, or open it as a copy.
+- **File format** — `.novel` files record their format version. A book from a newer Wordmill opens with a warning, and saving asks for a new file so nothing is lost.
+
+### The app
+
+- **Layout** — Edit and Format tabs; an icon rail on the left of Edit for Text, Characters, Background, Audio and History.
+- **Settings** — editor font size, manuscript layout, theme, spellcheck, manuscript contact details and the audio service. Preferences are remembered between launches.
+- **Menus** — native File, Edit and Settings… (⌘,) menus on macOS; in-window menus elsewhere.
 
 ## Build & Run
 
@@ -77,6 +105,7 @@ To release:
 ```
 src/
   app.rs         application shell, menus, panels, windows
+  app/           import & export and Settings parts of the app
   audio.rs       dialogue attribution and ElevenLabs audio-script export
   elevenlabs.rs  API key storage, voice list, sample playback, audio generation
   editor.rs      manuscript editor widget and formatting commands
@@ -92,6 +121,7 @@ src/
   pdf.rs         PDF export: reading copies and print trim sizes
   fonts.rs       the book typefaces, shared by the Format tab and PDF
   contact.rs     the writer's contact details for manuscript title pages
+  settings.rs    preferences remembered between launches
   icons.rs       line icons for the rail and outline, drawn with the painter
   format.rs      markdown/inline format parsing and serialization
   import.rs      markdown/plain-text outline import

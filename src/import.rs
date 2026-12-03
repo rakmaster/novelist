@@ -74,11 +74,10 @@ fn starts_upper(s: &str) -> bool {
 fn split_entry(line: &str) -> Option<(&str, &str)> {
     let line = strip_bullet(line);
     for sep in [": ", " – ", " — ", " - "] {
-        if let Some((a, b)) = line.split_once(sep) {
-            if a.split_whitespace().count() <= 5 && starts_upper(a) && !b.trim().is_empty() {
+        if let Some((a, b)) = line.split_once(sep)
+            && a.split_whitespace().count() <= 5 && starts_upper(a) && !b.trim().is_empty() {
                 return Some((a, b.trim()));
             }
-        }
     }
     None
 }

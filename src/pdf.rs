@@ -28,7 +28,7 @@ const POINTS_PER_INCH: f32 = 72.0;
 
 /// The page sizes on offer: two reading-copy sizes, and the common trim
 /// sizes for print-on-demand novels (Amazon KDP, IngramSpark).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum PageSize {
     #[default]
     Letter,

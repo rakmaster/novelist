@@ -12,6 +12,20 @@ below when it changes.
 
 ## [Unreleased]
 
+## [0.3.8] - 2026-12-03
+
+The 0.3 cleanup release: no new features.
+
+### Fixed
+
+- **Settings are remembered between launches.** Editor font size, Manuscript layout, theme, spellcheck on or off, the Format tab's device, text size and thumbnails, and the PDF page size and right-hand chapter choice used to reset every time Wordmill started. They're now saved in `settings.json` in Wordmill's settings folder, alongside your contact details.
+- The Settings window now says the contact details appear on ODT manuscripts as well as Word ones.
+
+### Changed
+
+- The README's feature list is grouped by area of the app (Writing, Story notes, Formatting, Import & Export, Audio, Files, The app).
+- Under the hood: the import, export and Settings code added this round moved out of the main app file, every clippy warning is fixed, and a new test opens a book saved by Wordmill 0.2.0 and exports it in every format.
+
 ## [0.3.7] - 2026-12-03
 
 ### Added
@@ -135,7 +149,8 @@ The original app, as Novelist. Not tagged.
 - Book-wide find and replace.
 - Markdown and plain-text import and export.
 
-[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.3.7...HEAD
+[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.3.8...HEAD
+[0.3.8]: https://github.com/rakmaster/wordmill/compare/v0.3.7...v0.3.8
 [0.3.7]: https://github.com/rakmaster/wordmill/compare/v0.3.6...v0.3.7
 [0.3.6]: https://github.com/rakmaster/wordmill/compare/v0.3.5...v0.3.6
 [0.3.5]: https://github.com/rakmaster/wordmill/compare/v0.3.4...v0.3.5

@@ -23,6 +23,7 @@ mod pdf;
 mod portrait;
 mod recents;
 mod search;
+mod settings;
 mod shots;
 mod spell;
 mod templates;

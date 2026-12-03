@@ -1219,8 +1219,7 @@ mod tests {
 
     #[test]
     fn copyright_text_fills_in_from_title_page() {
-        let mut b = Book::default();
-        b.author = "Jane Writer".into();
+        let mut b = Book { author: "Jane Writer".into(), ..Book::default() };
         b.front.copyright_year = "2026".into();
         b.front.isbn = "978-0-00-000000-0".into();
         let t = b.copyright_text();
@@ -1293,5 +1292,38 @@ mod tests {
         b.front.subtitle = "many words here".into();
         b.front.copyright_custom = "and here too".into();
         assert_eq!(b.total_word_count(), 0);
+    }
+
+    /// A book saved by Wordmill 0.2.0 (the sample book, without its images)
+    /// opens with everything in place, and every export can handle it.
+    #[test]
+    fn opens_a_book_saved_by_0_2_0() {
+        let json = include_str!("../tests/fixtures/book-0.2.0.novel");
+        let (book, newer) = parse_book(json).unwrap();
+        assert!(!newer);
+        let (sample, _) = crate::shots::sample_book();
+        assert_eq!(book.title, sample.title);
+        assert_eq!(book.author, sample.author);
+        let outline = |b: &Book| {
+            b.flatten().into_iter().map(|(id, depth, _)| (b.find(id).unwrap().title.clone(), depth)).collect::<Vec<_>>()
+        };
+        assert_eq!(outline(&book), outline(&sample));
+        for (id, _, _) in sample.flatten() {
+            let (a, b) = (sample.find(id).unwrap(), book.find(id).unwrap());
+            assert_eq!((&a.body, &a.synopsis, a.kind), (&b.body, &b.synopsis, b.kind), "{}", a.title);
+        }
+        assert_eq!(book.characters.len(), sample.characters.len());
+        assert_eq!(book.world.len(), sample.world.len());
+        assert_eq!(book.style, sample.style);
+
+        // Saving and reopening keeps it the same.
+        let again = parse_book(&serde_json::to_string(&book).unwrap()).unwrap().0;
+        assert_eq!(serde_json::to_value(&again).unwrap(), serde_json::to_value(&book).unwrap());
+
+        let contact = crate::contact::Contact::default();
+        assert!(crate::epub::build(&book, "2026-12-03T00:00:00Z").is_ok());
+        assert!(crate::docx::build(&book, &contact, "2026-12-03T00:00:00Z").is_ok());
+        assert!(crate::odt::build(&book, &contact, "2026-12-03T00:00:00Z").is_ok());
+        assert!(!book.to_markdown().is_empty());
     }
 }

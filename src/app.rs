@@ -121,7 +121,7 @@ fn fmt_thousands(n: usize) -> String {
     let s = n.to_string();
     let mut out = String::new();
     for (i, c) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i) % 3 == 0 {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
             out.push(',');
         }
         out.push(c);
@@ -232,6 +232,16 @@ struct FindState {
     status: String,
 }
 
+mod import_export;
+mod preferences;
+
+/// Book-wide attribution stats and flagged lines, keyed by a hash.
+type AttributionCache = (u64, crate::audio::Stats, Vec<(NodeId, String)>);
+
+/// A version being compared: its file, a hash of the current book, the
+/// version itself and the section-by-section differences.
+type Comparison = (String, u64, Arc<Book>, Arc<Vec<versions::SectionDiff>>);
+
 pub struct App {
     book: Book,
     path: Option<PathBuf>,
@@ -265,14 +275,16 @@ pub struct App {
     import_text: String,
     import_mode: ImportMode,
     settings_open: bool,
-    /// Contact details for the title page of Word manuscripts.
+    /// Contact details for the title page of Word and ODT manuscripts.
     contact: crate::contact::Contact,
     pdf_open: bool,
     pdf_size: crate::pdf::PageSize,
     pdf_chapters_on_right: bool,
+    /// Preferences as last saved, to notice when one changes.
+    settings_saved: crate::settings::Settings,
     /// Book-wide attribution stats and flagged lines (section, paragraph),
     /// keyed by a hash of everything attribution depends on.
-    audio_cache: Option<(u64, crate::audio::Stats, Vec<(NodeId, String)>)>,
+    audio_cache: Option<AttributionCache>,
     /// Position in the flagged-line list reached with Next/Previous.
     audio_flag: Option<usize>,
     /// Paragraph highlighted in the Audio view; scrolled to once when
@@ -349,7 +361,7 @@ struct History {
     /// File name of the version being compared.
     selected: Option<String>,
     /// (version file, hash of the current book, the version, its diff).
-    compare: Option<(String, u64, Arc<Book>, Arc<Vec<versions::SectionDiff>>)>,
+    compare: Option<Comparison>,
     new_name: String,
     show_same: bool,
     /// (version file, name being typed).
@@ -449,6 +461,7 @@ impl App {
             pdf_open: false,
             pdf_size: crate::pdf::PageSize::default(),
             pdf_chapters_on_right: false,
+            settings_saved: crate::settings::Settings::default(),
             launcher_error: String::new(),
             splash_texture: load_splash_texture(&cc.egui_ctx),
             #[cfg(target_os = "macos")]
@@ -458,6 +471,8 @@ impl App {
         };
         if let Some(dir) = shots_dir {
             app.start_shots(&cc.egui_ctx, dir);
+        } else {
+            app.apply_settings(&cc.egui_ctx, crate::settings::Settings::load());
         }
         app
     }
@@ -552,11 +567,10 @@ impl App {
                 if sh.frame == 0 {
                     self.setup_shot(shot, sh.ids);
                 }
-                if shot == Shot::Format && sh.frame == 6 {
-                    if let Some((_, layout)) = &self.format_cache {
+                if shot == Shot::Format && sh.frame == 6
+                    && let Some((_, layout)) = &self.format_cache {
                         self.format_jump = layout.pages.iter().position(|p| p.section == Some(sh.ids.mills));
                     }
-                }
                 if shot == Shot::Spellcheck {
                     if sh.frame == 4 {
                         ctx.data_mut(|d| d.insert_temp(egui::Id::unique(shots::SPELL_PROBE), true));
@@ -739,41 +753,6 @@ impl App {
         }
     }
 
-    /// Open a Word or OpenDocument file as a new, unsaved book.
-    fn import_document(&mut self) {
-        let Some(path) = rfd::FileDialog::new()
-            .add_filter("Word or OpenDocument", &["docx", "odt"])
-            .pick_file()
-        else {
-            return;
-        };
-        let odt = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("odt"));
-        let result = if odt { crate::odt_import::import(&path) } else { crate::docx_import::import(&path) };
-        match result {
-            Ok(imported) => {
-                let count = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
-                let mut message = format!("Imported \u{201C}{}\u{201D}: ", imported.book.title);
-                if imported.parts > 0 {
-                    message.push_str(&count(imported.parts, "part", "parts"));
-                    message.push_str(", ");
-                }
-                message.push_str(&count(imported.chapters, "chapter", "chapters"));
-                message.push('.');
-                if imported.front_matter {
-                    message.push_str(" Text before the first heading is in \u{201C}Front matter\u{201D}.");
-                }
-                message.push_str(" Save asks where to put the book.");
-                self.load_book(imported.book, None);
-                self.dirty = true;
-                self.message = message;
-            }
-            Err(e) => {
-                self.message = format!("Import failed: {e}");
-                self.launcher_error = self.message.clone();
-            }
-        }
-    }
-
     fn open_recent(&mut self, path: PathBuf) {
         match self.read_book(&path) {
             Ok(()) => crate::recents::push(&mut self.recents, path),
@@ -781,86 +760,6 @@ impl App {
                 self.launcher_error = format!("Could not open {}: {}", path.display(), e);
                 crate::recents::remove(&mut self.recents, &path);
             }
-        }
-    }
-
-    fn export(&mut self, markdown: bool) {
-        let (ext, text) = if markdown {
-            ("md", self.book.to_markdown())
-        } else {
-            ("txt", self.book.to_plain_text())
-        };
-        if let Some(p) = rfd::FileDialog::new()
-            .set_file_name(format!("{}.{ext}", self.book.title))
-            .save_file()
-        {
-            self.message = match std::fs::write(&p, text) {
-                Ok(()) => "Exported".into(),
-                Err(e) => format!("Export failed: {e}"),
-            };
-        }
-    }
-
-    fn export_epub(&mut self) {
-        self.export_file("EPUB ebook", "epub", crate::epub::export);
-    }
-
-    fn export_docx(&mut self) {
-        let contact = self.contact.clone();
-        self.export_file("Word manuscript", "docx", move |book, path| crate::docx::export(book, &contact, path));
-    }
-
-    fn export_odt(&mut self) {
-        let contact = self.contact.clone();
-        self.export_file("OpenDocument manuscript", "odt", move |book, path| crate::odt::export(book, &contact, path));
-    }
-
-    fn pdf_window(&mut self, ctx: &egui::Context) {
-        use crate::pdf::{PageSize, PdfLayout};
-        let mut open = self.pdf_open;
-        let mut export = false;
-        egui::Window::new("Export PDF").open(&mut open).collapsible(false).resizable(false).show(ctx, |ui| {
-            ui.label(egui::RichText::new("Page size").small().weak());
-            egui::ComboBox::from_id_salt("pdf_size").selected_text(self.pdf_size.label()).width(220.0).show_ui(ui, |ui| {
-                for size in PageSize::ALL {
-                    ui.selectable_value(&mut self.pdf_size, size, size.label());
-                }
-            });
-            ui.add_space(6.0);
-            if self.pdf_size.is_print() {
-                ui.label("A print-ready interior: mirrored margins with room for the spine, the author and title at the top of facing pages, and page numbers. Upload the cover to your print service separately.");
-                ui.checkbox(&mut self.pdf_chapters_on_right, "Start each part and chapter on a right-hand page");
-            } else {
-                ui.label("A copy for reading on screen or printing at home, with the cover and page numbers.");
-            }
-            ui.weak("Fonts, headings and scene breaks follow the Book style in the Format tab.");
-            ui.add_space(8.0);
-            export = ui.button("Export…").clicked();
-        });
-        self.pdf_open = open && !export;
-        if export {
-            let mut layout = PdfLayout::new(self.pdf_size);
-            layout.chapters_on_right = self.pdf_size.is_print() && self.pdf_chapters_on_right;
-            let ctx = ctx.clone();
-            self.export_file("PDF", "pdf", move |book, path| crate::pdf::export(&ctx, book, &layout, path));
-        }
-    }
-
-    fn export_file(
-        &mut self,
-        kind: &str,
-        ext: &str,
-        write: impl FnOnce(&Book, &std::path::Path) -> std::io::Result<()>,
-    ) {
-        if let Some(p) = rfd::FileDialog::new()
-            .add_filter(kind, &[ext])
-            .set_file_name(format!("{}.{ext}", self.book.title))
-            .save_file()
-        {
-            self.message = match write(&self.book, &p) {
-                Ok(()) => format!("Exported {}", p.file_name().unwrap_or_default().to_string_lossy()),
-                Err(e) => format!("{kind} export failed: {e}"),
-            };
         }
     }
 
@@ -1194,11 +1093,10 @@ impl App {
         let mut h = DefaultHasher::new();
         b64.hash(&mut h);
         let sig = h.finish();
-        if let Some((s, tex)) = self.portraits.get(&id) {
-            if *s == sig {
+        if let Some((s, tex)) = self.portraits.get(&id)
+            && *s == sig {
                 return Some(tex.clone());
             }
-        }
         let img = crate::portrait::decode(b64)?;
         let tex = ctx.load_texture(format!("portrait-{id}"), img, egui::TextureOptions::LINEAR);
         self.portraits.insert(id, (sig, tex.clone()));
@@ -1629,14 +1527,13 @@ impl App {
             });
         });
 
-        if choose_image {
-            if let Some(p) = rfd::FileDialog::new().add_filter("Image", &["jpg", "jpeg", "png"]).pick_file() {
+        if choose_image
+            && let Some(p) = rfd::FileDialog::new().add_filter("Image", &["jpg", "jpeg", "png"]).pick_file() {
                 match std::fs::read(&p) {
                     Ok(bytes) => self.set_portrait(id, &bytes),
                     Err(e) => self.message = format!("Read failed: {e}"),
                 }
             }
-        }
         if remove_image {
             self.snapshot();
             if let Some(c) = self.book.find_character_mut(id) {
@@ -1948,8 +1845,8 @@ impl App {
             }
         });
         // A copy of the dragged row follows the pointer.
-        if let (Some(src), Some(pos)) = (dragged, ui.ctx().pointer_hover_pos()) {
-            if let Some(row) = rows.iter().find(|r| r.id == src) {
+        if let (Some(src), Some(pos)) = (dragged, ui.ctx().pointer_hover_pos())
+            && let Some(row) = rows.iter().find(|r| r.id == src) {
                 let title = if row.title.trim().is_empty() { "(untitled)" } else { row.title.as_str() };
                 egui::Area::new(ui.scope_id().with("outline_drag_ghost"))
                     .order(egui::Order::Tooltip)
@@ -1961,7 +1858,6 @@ impl App {
                         });
                     });
             }
-        }
         if released && dragged.is_some() {
             egui::DragAndDrop::clear_payload(ui.ctx());
         }
@@ -2176,12 +2072,11 @@ impl App {
                      The cover, title page and copyright page aren't counted.",
                     pages::WORDS_PER_PAGE
                 ));
-            if self.front.is_none() {
-                if let Some(n) = self.selected.and_then(|s| self.book.find(s)) {
+            if self.front.is_none()
+                && let Some(n) = self.selected.and_then(|s| self.book.find(s)) {
                     ui.separator();
                     ui.label(format!("{} in section", fmt_thousands(n.word_count())));
                 }
-            }
             ui.separator();
             ui.weak(
                 self.path
@@ -2890,11 +2785,10 @@ impl App {
         let mut h = DefaultHasher::new();
         b64.hash(&mut h);
         let sig = h.finish();
-        if let Some((s, tex)) = &self.cover_tex {
-            if *s == sig {
+        if let Some((s, tex)) = &self.cover_tex
+            && *s == sig {
                 return Some(tex.clone());
             }
-        }
         let img = crate::portrait::decode(b64)?;
         let tex = ctx.load_texture("cover", img, egui::TextureOptions::LINEAR);
         self.cover_tex = Some((sig, tex.clone()));
@@ -2971,14 +2865,13 @@ impl App {
                 }
             });
         });
-        if choose {
-            if let Some(path) = rfd::FileDialog::new().add_filter("Image", &["jpg", "jpeg", "png"]).pick_file() {
+        if choose
+            && let Some(path) = rfd::FileDialog::new().add_filter("Image", &["jpg", "jpeg", "png"]).pick_file() {
                 match std::fs::read(&path) {
                     Ok(b) => self.set_cover(&b),
                     Err(e) => self.message = format!("Could not read image: {e}"),
                 }
             }
-        }
         if remove {
             self.snapshot();
             self.book.front.cover = None;
@@ -3304,12 +3197,11 @@ impl App {
         let mut open = self.spell_open;
         let mut first: Option<(NodeId, std::ops::Range<usize>, String)> = None;
         for (id, _, _) in self.book.flatten() {
-            if let Some(n) = self.book.find(id) {
-                if let Some(r) = self.spell.misspellings(&n.body).into_iter().next() {
+            if let Some(n) = self.book.find(id)
+                && let Some(r) = self.spell.misspellings(&n.body).into_iter().next() {
                     first = Some((id, r.clone(), n.body[r].to_string()));
                     break;
                 }
-            }
         }
         if self.spell_suggestions.as_ref().map(|s| &s.0) != first.as_ref().map(|f| &f.2) {
             self.spell_suggestions = first.as_ref().map(|f| (f.2.clone(), self.spell.suggest(&f.2)));
@@ -3362,12 +3254,11 @@ impl App {
         });
         self.spell_open = open;
         if let Some((id, range, word)) = first {
-            if let Some(w) = replace_with {
-                if let Some(n) = self.book.find_mut(id) {
+            if let Some(w) = replace_with
+                && let Some(n) = self.book.find_mut(id) {
                     n.body.replace_range(range.clone(), &w);
                     self.dirty = true;
                 }
-            }
             if ignore {
                 self.spell.add_word(&word);
             }
@@ -3379,64 +3270,6 @@ impl App {
             if show {
                 self.goto_match(&Match { node: id, range });
             }
-        }
-    }
-
-    fn settings_window(&mut self, ctx: &egui::Context) {
-        let mut open = self.settings_open;
-        egui::Window::new("Settings")
-            .open(&mut open)
-            .collapsible(false)
-            .resizable(false)
-            .default_width(560.0)
-            .vscroll(true)
-            .max_height(640.0)
-            .show(ctx, |ui| {
-                ui.weak(format!("Wordmill {}", crate::VERSION));
-                ui.add_space(4.0);
-                ui.heading("Editor");
-                ui.add(egui::Slider::new(&mut self.font_size, 12.0..=36.0).text("Font size"));
-                ui.checkbox(&mut self.manuscript_format, "Manuscript layout")
-                    .on_hover_text("Double-spaced, 0.5\" first-line indent, left-aligned, 6.5\" text column");
-                ui.separator();
-                ui.horizontal(|ui| {
-                    ui.label("Theme");
-                    egui::widgets::global_theme_preference_buttons(ui);
-                });
-                ui.separator();
-                self.contact_ui(ui);
-                ui.separator();
-                let h = ui.heading("Audio service");
-                if std::mem::take(&mut self.settings_focus_audio) {
-                    h.scroll_to_me(Some(Align::TOP));
-                }
-                self.audio_service_ui(ui);
-            });
-        self.settings_open = open;
-    }
-
-    fn contact_ui(&mut self, ui: &mut egui::Ui) {
-        ui.heading("Manuscript title page");
-        ui.weak("Optional. Shown under your name at the top of Word manuscripts, so agents and editors can reach you. Leave blank to show just your name.");
-        ui.add_space(4.0);
-        let before = self.contact.clone();
-        let c = &mut self.contact;
-        egui::Grid::new("contact").num_columns(2).spacing([8.0, 6.0]).show(ui, |ui| {
-            ui.label("Legal name");
-            ui.add(egui::TextEdit::singleline(&mut c.legal_name).hint_text("If you write under a pen name").desired_width(300.0));
-            ui.end_row();
-            ui.label("Address");
-            ui.add(egui::TextEdit::multiline(&mut c.address).desired_rows(3).desired_width(300.0));
-            ui.end_row();
-            ui.label("Phone");
-            ui.add(egui::TextEdit::singleline(&mut c.phone).desired_width(300.0));
-            ui.end_row();
-            ui.label("Email");
-            ui.add(egui::TextEdit::singleline(&mut c.email).desired_width(300.0));
-            ui.end_row();
-        });
-        if self.contact != before {
-            self.contact.save();
         }
     }
 
@@ -4986,11 +4819,10 @@ impl App {
         }
         if let Some((para, sp)) = set {
             // Keep Next/Previous in place when a flagged paragraph is fixed.
-            if let (Some(k), Some(i)) = (flagged.iter().position(|(id, p)| *id == sel && *p == para), self.audio_flag) {
-                if k <= i {
+            if let (Some(k), Some(i)) = (flagged.iter().position(|(id, p)| *id == sel && *p == para), self.audio_flag)
+                && k <= i {
                     self.audio_flag = Some(i.wrapping_sub(1));
                 }
-            }
             if let Some(n) = self.book.find_mut(sel) {
                 match sp {
                     Some(s) => {
@@ -5004,93 +4836,6 @@ impl App {
             }
             self.audio_focus = Some(para);
         }
-    }
-
-    fn import_window(&mut self, ctx: &egui::Context) {
-        let mut open = self.import_open;
-        let mut do_import = false;
-        let mut load_file = false;
-        let mut cancel = false;
-        egui::Window::new("Import outline & notes")
-            .open(&mut open)
-            .collapsible(false)
-            .default_size([620.0, 420.0])
-            .show(ctx, |ui| {
-                ui.horizontal(|ui| {
-                    ui.radio_value(&mut self.import_mode, ImportMode::Combined, "All (outline, characters, background)");
-                    ui.radio_value(&mut self.import_mode, ImportMode::Outline, "Outline only");
-                    ui.radio_value(&mut self.import_mode, ImportMode::Characters, "Characters only");
-                    ui.radio_value(&mut self.import_mode, ImportMode::World, "Background only");
-                });
-                ui.weak(match self.import_mode {
-                    ImportMode::Outline => {
-                        "Lines: 'Prelude: synopsis', 'Part I: Title (Chapters 1-7)', 'Chapter N: Title: synopsis'. Chapters nest under the preceding Part."
-                    }
-                    ImportMode::Characters => {
-                        "Use '# Name' headings, 'Name: description' lines, or a name on its own line. Optional labels: Aliases, Role, Description, Synopsis, Notes."
-                    }
-                    ImportMode::World => {
-                        "Paste background notes (world, places, timeline, research...). Short standalone lines (or '# Category') become categories; a short title line followed by text becomes an entry. 'Name - Alt - Alt' sets other names."
-                    }
-                    ImportMode::Combined => {
-                        "Separate the parts with lines reading 'Outline', 'Characters' and 'Background' (text before the first header is the outline)."
-                    }
-                });
-                egui::ScrollArea::vertical().max_height(ui.available_height() - 40.0).show(ui, |ui| {
-                    ui.add(
-                        egui::TextEdit::multiline(&mut self.import_text)
-                            .desired_width(f32::INFINITY)
-                            .desired_rows(16),
-                    );
-                });
-                ui.horizontal(|ui| {
-                    do_import = ui
-                        .add_enabled(!self.import_text.trim().is_empty(), egui::Button::new("Import"))
-                        .clicked();
-                    load_file = ui.button("Load from file…").clicked();
-                    cancel = ui.button("Cancel").clicked();
-                });
-            });
-        if load_file {
-            if let Some(p) = rfd::FileDialog::new().add_filter("Text", &["txt", "md"]).pick_file() {
-                match std::fs::read_to_string(&p) {
-                    Ok(s) => self.import_text = s,
-                    Err(e) => self.message = format!("Read failed: {e}"),
-                }
-            }
-        }
-        if do_import {
-            self.snapshot();
-            let text = std::mem::take(&mut self.import_text);
-            self.message = match self.import_mode {
-                ImportMode::Outline => format!("Imported {} sections", self.book.import_outline(&text)),
-                ImportMode::Characters => {
-                    let (a, u) = self.book.import_characters(&text);
-                    format!("Characters: {a} added, {u} updated")
-                }
-                ImportMode::World => {
-                    let (a, u) = self.book.import_world(&text);
-                    format!("Background: {a} added, {u} updated")
-                }
-                ImportMode::Combined => {
-                    let (s, a, u, w) = self.book.import_combined(&text);
-                    format!("Imported {s} sections; characters: {a} added, {u} updated; background entries: {w}")
-                }
-            };
-            if self.selected_char.is_none() {
-                self.selected_char = self.book.characters.first().map(|c| c.id);
-            }
-            if self.selected_world.is_none() {
-                self.selected_world = self.book.world.first().map(|e| e.id);
-            }
-            self.dirty = true;
-            self.selected = self.book.roots.first().map(|n| n.id);
-            open = false;
-        }
-        if cancel {
-            open = false;
-        }
-        self.import_open = open;
     }
 
     fn confirm_window(&mut self, ctx: &egui::Context) {
@@ -5399,6 +5144,7 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.drive_shots(&ctx);
+        self.save_settings_if_changed(&ctx);
         let mut fmt: Option<FormatCmd> = None;
 
         #[cfg(target_os = "macos")]
