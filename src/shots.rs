@@ -199,7 +199,7 @@ pub fn sample_book() -> (Book, SampleIds) {
 
     // Characters.
     let quixote = b.add_character("Don Quixote");
-    let splash = include_bytes!("../assets/splash.png");
+    let splash = include_bytes!("../assets/splash.jpg");
     {
         let c = b.find_character_mut(quixote).unwrap();
         c.aliases = "Quixote, the knight, his master, Alonso Quixano".into();

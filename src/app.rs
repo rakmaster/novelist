@@ -27,7 +27,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 const MAX_UNDO: usize = 50;
 
 fn load_splash_texture(ctx: &egui::Context) -> Option<egui::TextureHandle> {
-    let bytes = include_bytes!("../assets/splash.png");
+    let bytes = include_bytes!("../assets/splash.jpg");
     let img = image::load_from_memory(bytes).ok()?.to_rgba8();
     let (w, h) = (img.width(), img.height());
     let max_w = 1920u32;

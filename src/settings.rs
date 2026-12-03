@@ -198,6 +198,28 @@ mod tests {
     }
 
     #[test]
+    fn reads_settings_saved_by_0_4_1() {
+        let json = r#"{
+  "font_size": 18.0,
+  "manuscript_layout": false,
+  "theme": "dark",
+  "spellcheck": false,
+  "format_device": "Phone",
+  "format_text": "Medium",
+  "format_thumbnails": true,
+  "pdf_size": "Letter",
+  "pdf_chapters_on_right": false,
+  "settings_topic": "audio_service",
+  "settings_size": [900.0, 600.0]
+}"#;
+        let s = Settings::from_json(json);
+        assert_eq!((s.font_size, s.manuscript_layout, s.theme, s.spellcheck), (18.0, false, Theme::Dark, false));
+        assert_eq!(s.settings_topic, Topic::AudioService);
+        assert!(s.grammar, "grammar checking is on for people upgrading");
+        assert!(s.grammar_off.is_empty());
+    }
+
+    #[test]
     fn missing_or_bad_entries_fall_back_to_defaults() {
         let s = Settings::from_json(r#"{"font_size": 99, "theme": "light"}"#);
         assert_eq!(s.font_size, 36.0);

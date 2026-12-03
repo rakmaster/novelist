@@ -12,6 +12,19 @@ below when it changes.
 
 ## [Unreleased]
 
+## [0.4.4] - 2026-12-03
+
+The 0.4 cleanup release: no new features.
+
+### Changed
+
+- **A smaller download.** The app is built without debug symbols and with whole-program optimisation, and the splash picture is a JPEG instead of a PNG. That more than makes up for the grammar checker added in 0.4.3.
+- The README lists grammar checking, the Grammar settings topic and the new icon.
+
+### Fixed
+
+- **Spelling and grammar underlines sit just under their words.** In manuscript layout they were drawn at the bottom of each double-spaced line, nearer the next line than the word they marked.
+
 ## [0.4.3] - 2026-12-03
 
 ### Added
@@ -171,7 +184,8 @@ The original app, as Novelist. Not tagged.
 - Book-wide find and replace.
 - Markdown and plain-text import and export.
 
-[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.4.3...HEAD
+[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.4.4...HEAD
+[0.4.4]: https://github.com/rakmaster/wordmill/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/rakmaster/wordmill/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/rakmaster/wordmill/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/rakmaster/wordmill/compare/v0.3.8...v0.4.1
