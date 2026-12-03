@@ -3,6 +3,7 @@ mod audio;
 mod autosave;
 mod editor;
 mod elevenlabs;
+mod epub;
 mod format;
 mod icons;
 mod import;

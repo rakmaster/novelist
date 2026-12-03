@@ -7,7 +7,7 @@
 
 use crate::editor::{SANS_BOLD, SERIF, SERIF_BOLD};
 use crate::format;
-use crate::model::{Book, BodyFont, ChapterHeading, FirstLine, HeadingAlign, Node, NodeId, NodeKind, SceneBreak};
+use crate::model::{Book, BodyFont, FirstLine, HeadingAlign, Node, NodeId, NodeKind, SceneBreak};
 use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{self, Align, Color32, FontFamily, FontId, Galley, Pos2, Rect, Stroke, Vec2, pos2, vec2};
 use std::collections::HashMap;
@@ -278,17 +278,7 @@ impl Builder<'_> {
         let id = Some(node.id);
         let top = self.height * 0.14;
         let title = node.title.trim();
-        let label = number.map(|n| format!("Chapter {n}"));
-        let title_says_number = label.as_ref().is_some_and(|l| title.eq_ignore_ascii_case(l) || title.starts_with(l.as_str()));
-        let (small, big) = match (self.style.chapter_heading, label) {
-            (_, None) => (None, Some(title.to_string())),
-            (ChapterHeading::TitleOnly, Some(_)) => (None, Some(title.to_string())),
-            (ChapterHeading::NumberOnly, Some(l)) => (None, Some(if title_says_number { title.to_string() } else { l })),
-            (ChapterHeading::NumberAndTitle, Some(_)) if title_says_number || title.is_empty() => {
-                (None, Some(if title.is_empty() { format!("Chapter {}", number.unwrap()) } else { title.to_string() }))
-            }
-            (ChapterHeading::NumberAndTitle, Some(l)) => (Some(l.to_uppercase()), Some(title.to_string())),
-        };
+        let (small, big) = self.style.chapter_heading(title, number.map(String::as_str));
         let mut first = true;
         if let Some(s) = small {
             let job = self.simple(&s, self.size * 0.8, false, FAINT, 2.0);

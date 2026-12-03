@@ -12,6 +12,13 @@ below when it changes.
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-03
+
+### Added
+
+- **Export EPUB.** File → Export EPUB… (or the button under Book style in the Format tab) saves the book as an EPUB 3 ebook for Apple Books, Kobo, Google Play Books and Kindle (through Send to Kindle). It follows the Format tab: the cover, title page and copyright each get their own screen, every part and chapter starts a new one, and the Book style sets the font, chapter headings, alignment, scene breaks, first paragraphs and justification. The table of contents lists parts with their chapters.
+- The EPUB identifies the book by its ISBN when it has one, so stores and libraries can match it.
+
 ### Changed
 
 - Each release also includes the macOS zip as `Wordmill-macos.zip`, so wordmill.app can always link to the latest download.
@@ -78,7 +85,8 @@ The original app, as Novelist. Not tagged.
 - Book-wide find and replace.
 - Markdown and plain-text import and export.
 
-[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.3.2...HEAD
+[0.3.2]: https://github.com/rakmaster/wordmill/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/rakmaster/wordmill/compare/v0.2.0...v0.3.1
 [0.2.0]: https://github.com/rakmaster/wordmill/releases/tag/v0.2.0
 [0.1.0]: https://github.com/rakmaster/wordmill/commits/main
