@@ -129,16 +129,9 @@ fn styles() -> String {
 }
 
 fn header(book: &Book, title: &str) -> String {
-    let mut slug = String::new();
-    if let Some(surname) = book.author.split_whitespace().last() {
-        slug.push_str(surname);
-        slug.push_str(" / ");
-    }
-    slug.push_str(&title.to_uppercase());
-    slug.push_str(" / ");
     format!(
         r#"{XML}<w:hdr xmlns:w="{W}"><w:p><w:pPr><w:jc w:val="right"/><w:spacing w:line="240" w:lineRule="auto"/><w:ind w:firstLine="0"/></w:pPr><w:r><w:t xml:space="preserve">{}</w:t></w:r><w:fldSimple w:instr=" PAGE "><w:r><w:t>1</w:t></w:r></w:fldSimple></w:p></w:hdr>"#,
-        esc(&slug)
+        esc(&manuscript::running_head(book, title))
     )
 }
 
@@ -148,22 +141,6 @@ fn core(book: &Book, title: &str, modified: &str) -> String {
         esc(title),
         esc(book.author.trim())
     )
-}
-
-/// The word count as manuscripts give it: "about 82,000 words", rounded to
-/// the nearest thousand (hundred for short works).
-pub fn approximate_words(words: usize) -> String {
-    let step = if words >= 10_000 { 1000 } else { 100 };
-    let rounded = ((words + step / 2) / step * step).max(step);
-    let digits = rounded.to_string();
-    let mut grouped = String::new();
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
-            grouped.push(',');
-        }
-        grouped.push(c);
-    }
-    format!("about {grouped} words")
 }
 
 fn document(book: &Book, contact: &Contact, title: &str) -> String {
@@ -178,7 +155,7 @@ fn document(book: &Book, contact: &Contact, title: &str) -> String {
         body,
         r#"<w:p><w:pPr><w:pStyle w:val="TitlePage"/><w:tabs><w:tab w:val="right" w:pos="{page_width}"/></w:tabs></w:pPr><w:r><w:t xml:space="preserve">{}</w:t></w:r><w:r><w:tab/><w:t>{}</w:t></w:r></w:p>"#,
         esc(lines.first().map_or("", String::as_str)),
-        approximate_words(book.total_word_count())
+        manuscript::approximate_words(book.total_word_count())
     );
     for line in lines.iter().skip(1) {
         let _ = write!(
@@ -380,14 +357,6 @@ mod tests {
         let mut s = String::new();
         zip.by_name(name).unwrap().read_to_string(&mut s).unwrap();
         s
-    }
-
-    #[test]
-    fn word_counts_are_rounded_like_a_manuscript() {
-        assert_eq!(approximate_words(0), "about 100 words");
-        assert_eq!(approximate_words(4_349), "about 4,300 words");
-        assert_eq!(approximate_words(81_520), "about 82,000 words");
-        assert_eq!(approximate_words(1_234_567), "about 1,235,000 words");
     }
 
     #[test]

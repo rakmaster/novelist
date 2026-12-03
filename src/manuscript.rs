@@ -183,6 +183,35 @@ pub fn capitalize_opening(runs: &mut [Run]) {
     }
 }
 
+/// The word count as manuscripts give it: "about 82,000 words", rounded to
+/// the nearest thousand (hundred for short works).
+pub fn approximate_words(words: usize) -> String {
+    let step = if words >= 10_000 { 1000 } else { 100 };
+    let rounded = ((words + step / 2) / step * step).max(step);
+    let digits = rounded.to_string();
+    let mut grouped = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            grouped.push(',');
+        }
+        grouped.push(c);
+    }
+    format!("about {grouped} words")
+}
+
+/// The running head of a manuscript page, before the page number:
+/// "Surname / TITLE / ".
+pub fn running_head(book: &Book, title: &str) -> String {
+    let mut head = String::new();
+    if let Some(surname) = book.author.split_whitespace().last() {
+        head.push_str(surname);
+        head.push_str(" / ");
+    }
+    head.push_str(&title.to_uppercase());
+    head.push_str(" / ");
+    head
+}
+
 /// Escape text for XML (XHTML, OOXML, ODF).
 pub fn escape_xml(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
@@ -230,6 +259,14 @@ mod tests {
                 Block::ListItem { ordered: true, runs: vec![plain("b")] },
             ]
         );
+    }
+
+    #[test]
+    fn word_counts_are_rounded_like_a_manuscript() {
+        assert_eq!(approximate_words(0), "about 100 words");
+        assert_eq!(approximate_words(4_349), "about 4,300 words");
+        assert_eq!(approximate_words(81_520), "about 82,000 words");
+        assert_eq!(approximate_words(1_234_567), "about 1,235,000 words");
     }
 
     #[test]
