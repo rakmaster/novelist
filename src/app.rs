@@ -299,8 +299,10 @@ pub struct App {
     key_source: KeySource,
     /// Audio service chosen in Settings; on when a key exists at startup.
     audio_service_on: bool,
-    /// Scroll Settings to the Audio service section when it next opens.
-    settings_focus_audio: bool,
+    /// The Settings window's topic, search text and content size.
+    settings_topic: crate::settings::Topic,
+    settings_search: String,
+    settings_size: [f32; 2],
     audio_help_open: bool,
     gen_active: Option<GenJob>,
     gen_queue: VecDeque<NodeId>,
@@ -421,7 +423,9 @@ impl App {
             api_key,
             key_source,
             audio_service_on: key_source != KeySource::None,
-            settings_focus_audio: false,
+            settings_topic: crate::settings::Topic::default(),
+            settings_search: String::new(),
+            settings_size: crate::settings::Settings::default().settings_size,
             audio_help_open: false,
             gen_active: None,
             gen_queue: VecDeque::new(),
@@ -512,6 +516,7 @@ impl App {
         self.front = None;
         self.selected = Some(ids.mills);
         self.spell_open = false;
+        self.settings_open = false;
         self.message.clear();
         match shot {
             Shot::Edit | Shot::Spellcheck => {}
@@ -534,6 +539,7 @@ impl App {
                 self.audio_page = AudioPage::Review;
             }
             Shot::History => self.side = Side::History,
+            Shot::Settings => self.open_settings(crate::settings::Topic::Editor),
         }
     }
 
@@ -3655,8 +3661,7 @@ impl App {
             ui.horizontal_wrapped(|ui| {
                 self.connection_status(ui, true);
                 if ui.button("Audio service\u{2026}").on_hover_text("ElevenLabs account and API key, in Settings").clicked() {
-                    self.settings_open = true;
-                    self.settings_focus_audio = true;
+                    self.open_settings(crate::settings::Topic::AudioService);
                 }
                 if ui.button("? Help").on_hover_text("Step-by-step guide to producing the audiobook").clicked() {
                     self.audio_help_open = true;
@@ -3863,8 +3868,7 @@ impl App {
     fn request_generate(&mut self, ids: Vec<NodeId>) {
         if !self.audio_service_on || self.api_key.trim().is_empty() {
             self.message = "Connect ElevenLabs first: Settings \u{2192} Audio service.".into();
-            self.settings_open = true;
-            self.settings_focus_audio = true;
+            self.open_settings(crate::settings::Topic::AudioService);
             return;
         }
         if self.audio_dir().is_none() {
@@ -4251,8 +4255,7 @@ impl App {
         self.audio_help_open = open;
         match go.get() {
             Some(Go::Settings) => {
-                self.settings_open = true;
-                self.settings_focus_audio = true;
+                self.open_settings(crate::settings::Topic::AudioService);
             }
             Some(Go::Setup) => self.go_audio(AudioPage::Setup),
             Some(Go::Characters) => {

@@ -12,6 +12,14 @@ below when it changes.
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-03
+
+### Changed
+
+- **A new Settings window.** Settings (⌘,) is larger and resizable, with topics down the left (Editor, Appearance, Manuscripts, Export, Audio service) and the chosen topic's settings on the right, each with a line explaining what it does. A search box filters the topics. The window reopens at the same size and on the topic you last used, and the Audio service buttons in Audio setup open straight to their topic.
+- Spellcheck can now be turned on or off in Settings → Editor, as well as from the Edit menu.
+- The default PDF page size and right-hand chapter openings can be set in Settings → Export, as well as in Export PDF.
+
 ## [0.3.8] - 2026-12-03
 
 The 0.3 cleanup release: no new features.
@@ -149,7 +157,8 @@ The original app, as Novelist. Not tagged.
 - Book-wide find and replace.
 - Markdown and plain-text import and export.
 
-[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.3.8...HEAD
+[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/rakmaster/wordmill/compare/v0.3.8...v0.4.1
 [0.3.8]: https://github.com/rakmaster/wordmill/compare/v0.3.7...v0.3.8
 [0.3.7]: https://github.com/rakmaster/wordmill/compare/v0.3.6...v0.3.7
 [0.3.6]: https://github.com/rakmaster/wordmill/compare/v0.3.5...v0.3.6
