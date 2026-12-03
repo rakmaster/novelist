@@ -12,6 +12,10 @@ below when it changes.
 
 ## [Unreleased]
 
+### Changed
+
+- Each release also includes the macOS zip as `Wordmill-macos.zip`, so wordmill.app can always link to the latest download.
+
 ## [0.3.1] - 2026-12-02
 
 ### Added
