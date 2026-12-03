@@ -49,7 +49,7 @@ Grouped by where they live in the app. Each release's details are in [CHANGELOG.
 ### The app
 
 - **Layout** — Edit and Format tabs; an icon rail on the left of Edit for Text, Characters, Background, Audio and History.
-- **Settings** — editor font size, manuscript layout, theme, spellcheck, manuscript contact details and the audio service. Preferences are remembered between launches.
+- **Settings** — topics on the left (Editor, Appearance, Manuscripts, Export, Audio service) with a search box, and each topic's settings on the right. Everything saves as soon as it changes and is remembered between launches.
 - **Menus** — native File, Edit and Settings… (⌘,) menus on macOS; in-window menus elsewhere.
 
 ## Build & Run
@@ -67,7 +67,7 @@ cargo test       # run the test suite
 cargo run --release -- --screenshots ../../Projects/LaravelRust/example-app/public/images/features
 ```
 
-Opens a sample book (adapted from the windmill chapter of *Don Quixote*, Ormsby's public-domain translation), steps through the Edit, Format, Copyright, Characters, Background, spelling menu and Audio review screens at 1280×820 in light mode, saves one PNG per screen into the folder, and quits. It doesn't touch your settings, recent files or ElevenLabs account. The sample is in `src/shots.rs`. Images are saved at the display's pixel density, so they come out at 2× on a Retina screen.
+Opens a sample book (adapted from the windmill chapter of *Don Quixote*, Ormsby's public-domain translation), steps through the Edit, Format, Copyright, Characters, Background, spelling menu, Audio review, History and Settings screens at 1280×820 in light mode, saves one PNG per screen into the folder, and quits. It doesn't touch your settings, recent files or ElevenLabs account. The sample is in `src/shots.rs`. Images are saved at the display's pixel density, so they come out at 2× on a Retina screen.
 
 ## Releases
 

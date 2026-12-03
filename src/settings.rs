@@ -21,6 +21,9 @@ pub struct Settings {
     pub format_thumbnails: bool,
     pub pdf_size: PageSize,
     pub pdf_chapters_on_right: bool,
+    /// The Settings window's last topic and the size of its content.
+    pub settings_topic: Topic,
+    pub settings_size: [f32; 2],
 }
 
 impl Default for Settings {
@@ -35,7 +38,53 @@ impl Default for Settings {
             format_thumbnails: true,
             pdf_size: PageSize::default(),
             pdf_chapters_on_right: false,
+            settings_topic: Topic::default(),
+            settings_size: [860.0, 560.0],
         }
+    }
+}
+
+/// A page of the Settings window.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Topic {
+    #[default]
+    Editor,
+    Appearance,
+    Manuscripts,
+    Export,
+    AudioService,
+}
+
+impl Topic {
+    pub const ALL: [Topic; 5] =
+        [Topic::Editor, Topic::Appearance, Topic::Manuscripts, Topic::Export, Topic::AudioService];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Topic::Editor => "Editor",
+            Topic::Appearance => "Appearance",
+            Topic::Manuscripts => "Manuscripts",
+            Topic::Export => "Export",
+            Topic::AudioService => "Audio service",
+        }
+    }
+
+    /// Words a search for this topic's settings might use.
+    pub fn keywords(self) -> &'static str {
+        match self {
+            Topic::Editor => "font size text manuscript layout double spacing indent spelling spellcheck dictionary",
+            Topic::Appearance => "theme dark light system colors mode",
+            Topic::Manuscripts => "contact title page legal name pen name address phone email word odt agent",
+            Topic::Export => "pdf page size trim print letter a4 chapters right-hand",
+            Topic::AudioService => "audio elevenlabs api key voices connection audiobook",
+        }
+    }
+
+    pub fn matches(self, query: &str) -> bool {
+        let q = query.trim().to_lowercase();
+        q.is_empty()
+            || q.split_whitespace().all(|w| self.title().to_lowercase().contains(w) || self.keywords().contains(w))
     }
 }
 
@@ -81,6 +130,12 @@ impl Settings {
             s.font_size = Settings::default().font_size;
         }
         s.font_size = s.font_size.clamp(12.0, 36.0);
+        let [w, h] = s.settings_size;
+        s.settings_size = if w.is_finite() && h.is_finite() {
+            [w.clamp(560.0, 2400.0), h.clamp(360.0, 1600.0)]
+        } else {
+            Settings::default().settings_size
+        };
         s
     }
 
@@ -115,8 +170,20 @@ mod tests {
             format_thumbnails: false,
             pdf_size: PageSize::Trim6x9,
             pdf_chapters_on_right: true,
+            settings_topic: Topic::AudioService,
+            settings_size: [900.0, 600.0],
         };
         assert_eq!(Settings::from_json(&serde_json::to_string(&s).unwrap()), s);
+    }
+
+    #[test]
+    fn topics_match_searches_for_their_settings() {
+        assert!(Topic::Editor.matches("font"));
+        assert!(Topic::Manuscripts.matches("Pen name"));
+        assert!(Topic::AudioService.matches("eleven"));
+        assert!(Topic::Export.matches(""));
+        assert!(!Topic::Appearance.matches("pdf"));
+        assert!(Topic::ALL.iter().all(|t| t.matches(t.title())));
     }
 
     #[test]
