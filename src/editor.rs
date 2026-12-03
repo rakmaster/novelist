@@ -288,6 +288,93 @@ fn list_tab(ui: &egui::Ui, id: Id, text: &mut String) -> bool {
     true
 }
 
+/// Finder-style renaming. A title shows as plain text; double-clicking it, or
+/// choosing Rename from its menu, turns it into a framed text box with the
+/// whole title selected. Return or clicking away keeps the change, and Esc
+/// puts the old title back. The text being typed is kept in egui's memory
+/// under the title's rename id.
+#[derive(Clone, Default)]
+struct RenameState {
+    text: String,
+    /// Focus and selection have been requested.
+    started: bool,
+    /// The box has had focus, so losing it now means the author is done.
+    had_focus: bool,
+}
+
+pub enum Renamed {
+    Editing,
+    Done(String),
+    Cancelled,
+}
+
+pub fn start_rename(ctx: &egui::Context, id: Id, current: &str) {
+    ctx.data_mut(|d| d.insert_temp(id, RenameState { text: current.to_string(), started: false, had_focus: false }));
+}
+
+pub fn is_renaming(ctx: &egui::Context, id: Id) -> bool {
+    ctx.data(|d| d.get_temp::<RenameState>(id).is_some())
+}
+
+/// The text box for a title being renamed (see [`start_rename`]).
+pub fn rename_field(ui: &mut egui::Ui, id: Id, font: FontId) -> Renamed {
+    let Some(mut st) = ui.data(|d| d.get_temp::<RenameState>(id)) else { return Renamed::Cancelled };
+    let edit_id = id.with("edit");
+    let resp = ui.add(
+        egui::TextEdit::singleline(&mut st.text).id(edit_id).font(font).desired_width(ui.available_width()),
+    );
+    let finish = |ui: &egui::Ui, r: Renamed| {
+        ui.data_mut(|d| d.remove::<RenameState>(id));
+        r
+    };
+    if ui.input(|i| i.key_pressed(Key::Escape)) {
+        return finish(ui, Renamed::Cancelled);
+    }
+    if !st.started {
+        // First frame: take focus and select the whole title, as Finder does.
+        resp.request_focus();
+        let mut state = TextEditState::load(ui.ctx(), edit_id).unwrap_or_default();
+        let end = st.text.chars().count();
+        state.cursor.set_char_range(Some(CCursorRange::two(CCursor::new(0), CCursor::new(end))));
+        state.store(ui.ctx(), edit_id);
+        st.started = true;
+    } else if resp.has_focus() {
+        st.had_focus = true;
+    } else if st.had_focus {
+        return finish(ui, Renamed::Done(st.text));
+    }
+    ui.data_mut(|d| d.insert_temp(id, st));
+    Renamed::Editing
+}
+
+/// A heading the author can rename, such as a section title. It has no box,
+/// so it reads as a heading, but shows it can be edited: a faint rule under
+/// it at rest, a light box on hover, and an outline while typing.
+pub fn editable_heading(ui: &mut egui::Ui, edit: egui::TextEdit) -> egui::Response {
+    let backdrop = ui.painter().add(egui::Shape::Noop);
+    let resp = ui.add(edit.frame(egui::Frame::NONE).margin(egui::Margin::symmetric(6, 2)));
+    let v = ui.visuals();
+    let rect = resp.rect;
+    let radius = egui::CornerRadius::same(4);
+    let shape = if resp.has_focus() {
+        egui::Shape::rect_stroke(rect, radius, v.selection.stroke, egui::StrokeKind::Inside)
+    } else if resp.hovered() {
+        egui::epaint::RectShape::new(
+            rect,
+            radius,
+            v.faint_bg_color,
+            v.widgets.hovered.bg_stroke,
+            egui::StrokeKind::Inside,
+        )
+        .into()
+    } else {
+        let y = rect.bottom() - 0.5;
+        egui::Shape::hline(rect.left()..=rect.right(), y, Stroke::new(1.0, v.widgets.noninteractive.bg_stroke.color))
+    };
+    ui.painter().set(backdrop, shape);
+    resp
+}
+
 /// A multiline text edit using the same visual formatting as manuscript text.
 pub fn styled_multiline(
     ui: &mut egui::Ui,

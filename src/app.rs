@@ -26,6 +26,15 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 const MAX_UNDO: usize = 50;
 
+/// Rename state for a section's title in the outline and above its text.
+fn outline_rename_id(id: NodeId) -> egui::Id {
+    egui::Id::unique(("outline_rename", id))
+}
+
+fn title_rename_id(id: NodeId) -> egui::Id {
+    egui::Id::unique(("title_rename", id))
+}
+
 fn load_splash_texture(ctx: &egui::Context) -> Option<egui::TextureHandle> {
     let bytes = include_bytes!("../assets/splash.jpg");
     let img = image::load_from_memory(bytes).ok()?.to_rgba8();
@@ -205,6 +214,7 @@ enum OutlineAction {
     Indent(NodeId),
     Outdent(NodeId),
     SetKind(NodeId, NodeKind),
+    Rename(NodeId, String),
     Delete(NodeId),
     Drop(NodeId, NodeId, DropPos),
     Front(Front),
@@ -857,6 +867,12 @@ impl App {
             OutlineAction::Indent(id) => self.structural(|b| b.indent(id)),
             OutlineAction::Outdent(id) => self.structural(|b| b.outdent(id)),
             OutlineAction::SetKind(id, kind) => self.structural(|b| b.set_kind(id, kind)),
+            OutlineAction::Rename(id, title) => {
+                if let Some(n) = self.book.find_mut(id).filter(|n| n.title != title) {
+                    n.title = title;
+                    self.dirty = true;
+                }
+            }
             OutlineAction::Delete(id) => {
                 let order = self.book.flatten();
                 let idx = order.iter().position(|(i, _, _)| *i == id);
@@ -1753,13 +1769,32 @@ impl App {
                 } else {
                     (FontId::proportional(14.5), text_color)
                 };
-                p.text(
-                    egui::pos2(x0 + 22.0 + num_w, rect.center().y),
-                    Align2::LEFT_CENTER,
-                    title,
-                    title_font,
-                    title_color,
-                );
+                let rename = outline_rename_id(row.id);
+                if editor::is_renaming(ui.ctx(), rename) {
+                    let field = egui::Rect::from_min_max(
+                        egui::pos2(x0 + 18.0 + num_w, rect.top() + 1.0),
+                        egui::pos2(rect.right() - 4.0, rect.bottom() - 1.0),
+                    );
+                    let done = ui
+                        .scope_builder(egui::UiBuilder::new().max_rect(field), |ui| {
+                            editor::rename_field(ui, rename, title_font.clone())
+                        })
+                        .inner;
+                    if let editor::Renamed::Done(t) = done {
+                        acts.push(OutlineAction::Rename(row.id, t));
+                    }
+                } else {
+                    p.text(
+                        egui::pos2(x0 + 22.0 + num_w, rect.center().y),
+                        Align2::LEFT_CENTER,
+                        title,
+                        title_font,
+                        title_color,
+                    );
+                }
+                if resp.double_clicked() && !resp.interact_pointer_pos().is_some_and(|pos| arrow.contains(pos)) {
+                    editor::start_rename(ui.ctx(), rename, &row.title);
+                }
 
                 if resp.clicked() {
                     let on_arrow = resp
@@ -1809,10 +1844,18 @@ impl App {
                         }
                     }
                 }
-                if !row.synopsis.trim().is_empty() {
-                    resp.clone().on_hover_text(&row.synopsis);
+                if row.synopsis.trim().is_empty() {
+                    resp.clone().on_hover_text("Double-click to rename");
+                } else {
+                    resp.clone().on_hover_text(format!("{}\n\nDouble-click to rename", row.synopsis.trim()));
                 }
                 resp.context_menu(|ui| {
+                    if ui.button("Rename").clicked() {
+                        acts.push(OutlineAction::Select(row.id));
+                        editor::start_rename(ui.ctx(), outline_rename_id(row.id), &row.title);
+                        ui.close();
+                    }
+                    ui.separator();
                     if ui.button("Add sub-section").clicked() {
                         acts.push(OutlineAction::AddChild(row.id));
                         ui.close();
@@ -1957,20 +2000,43 @@ impl App {
                             }
                         });
                     });
-                    let size = env.font_size * 1.9;
-                    let t = ui.add(
-                        egui::TextEdit::singleline(&mut node.title)
-                            .id(egui::Id::unique(("title", id)))
-                            .font(FontId::new(size, serif_bold.clone()))
-                            .hint_text("Title")
-                            .frame(egui::Frame::NONE)
-                            .desired_width(f32::INFINITY),
-                    );
-                    if t.has_focus() {
+                    let font = FontId::new(env.font_size * 1.9, serif_bold.clone());
+                    let rename = title_rename_id(id);
+                    if editor::is_renaming(ui.ctx(), rename) {
                         new_selected = Some(id);
                         *fmt_focus = None;
+                        if let editor::Renamed::Done(t) = editor::rename_field(ui, rename, font) {
+                            *dirty |= t != node.title;
+                            node.title = t;
+                        }
+                    } else {
+                        let (text, color) = if node.title.trim().is_empty() {
+                            ("Untitled", ui.visuals().weak_text_color())
+                        } else {
+                            (node.title.as_str(), ui.visuals().text_color())
+                        };
+                        let t = ui
+                            .horizontal(|ui| {
+                                ui.add(
+                                    egui::Label::new(egui::RichText::new(text).font(font).color(color))
+                                        .sense(egui::Sense::click()),
+                                )
+                            })
+                            .inner
+                            .on_hover_text("Double-click to rename");
+                        if t.clicked() {
+                            new_selected = Some(id);
+                        }
+                        if t.double_clicked() {
+                            editor::start_rename(ui.ctx(), rename, &node.title);
+                        }
+                        t.context_menu(|ui| {
+                            if ui.button("Rename").clicked() {
+                                editor::start_rename(ui.ctx(), rename, &node.title);
+                                ui.close();
+                            }
+                        });
                     }
-                    *dirty |= t.changed();
 
                     {
                         ui.label(egui::RichText::new("Synopsis").weak().small());
@@ -2246,8 +2312,27 @@ impl App {
             },
             Side::History => self.history_list_ui(ui),
         });
+        // Return renames the selected section, as in Finder, when nothing is
+        // being typed in.
+        // The Return that ends a rename mustn't start another.
+        let typing = ui.ctx().memory(|m| m.focused().is_some())
+            || acts.iter().any(|a| matches!(a, OutlineAction::Rename(..)));
+        if self.side == Side::Text
+            && self.front.is_none()
+            && !typing
+            && ui.input(|i| i.key_pressed(Key::Enter))
+            && let Some(id) = self.selected
+            && let Some(n) = self.book.find(id)
+        {
+            editor::start_rename(ui.ctx(), outline_rename_id(id), &n.title);
+        }
         for a in acts {
+            // A new section starts with its name selected for typing, like a new folder.
+            let added = matches!(a, OutlineAction::AddRoot | OutlineAction::AddChild(_) | OutlineAction::AddAfter(_));
             self.apply(a);
+            if added && let Some(id) = self.selected && let Some(n) = self.book.find(id) {
+                editor::start_rename(ui.ctx(), outline_rename_id(id), &n.title);
+            }
         }
 
         let writing = (self.side == Side::Text && self.front.is_none()) || self.side == Side::World;
@@ -3782,14 +3867,14 @@ impl App {
             for c in &mut self.book.characters {
                 let resp = egui::Frame::group(ui.style()).inner_margin(8.0).show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    dirty |= ui
-                        .add(
-                            egui::TextEdit::singleline(&mut c.name)
-                                .font(egui::TextStyle::Heading)
-                                .frame(egui::Frame::NONE)
-                                .desired_width(f32::INFINITY),
-                        )
-                        .changed();
+                    dirty |= editor::editable_heading(
+                        ui,
+                        egui::TextEdit::singleline(&mut c.name)
+                            .font(egui::TextStyle::Heading)
+                            .hint_text("Name")
+                            .desired_width(f32::INFINITY),
+                    )
+                    .changed();
                     ui.label(egui::RichText::new("Description").weak().small());
                     dirty |= ui
                         .add(

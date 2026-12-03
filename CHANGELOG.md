@@ -12,6 +12,13 @@ below when it changes.
 
 ## [Unreleased]
 
+## [0.4.5] - 2026-12-03
+
+### Changed
+
+- **Rename sections the way you rename files in Finder.** Double-click a section in the outline, or its title above the text, and it becomes a text box with the name selected. Return or clicking away keeps the new name, and Esc keeps the old one. Rename is also in the outline's right-click menu and the title's, Return renames the selected section, and a new section starts with its name ready to type over. Before, the title above the text could be edited, but nothing showed it, and the outline couldn't rename at all.
+- Character names in Audio setup → Cast show they can be edited: a faint line under them, a light box on hover and an outline while typing.
+
 ## [0.4.4] - 2026-12-03
 
 The 0.4 cleanup release: no new features.
@@ -184,7 +191,8 @@ The original app, as Novelist. Not tagged.
 - Book-wide find and replace.
 - Markdown and plain-text import and export.
 
-[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.4.4...HEAD
+[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.4.5...HEAD
+[0.4.5]: https://github.com/rakmaster/wordmill/compare/v0.4.4...v0.4.5
 [0.4.4]: https://github.com/rakmaster/wordmill/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/rakmaster/wordmill/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/rakmaster/wordmill/compare/v0.4.1...v0.4.2
