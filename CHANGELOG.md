@@ -12,6 +12,14 @@ below when it changes.
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-03
+
+### Added
+
+- **Grammar checking.** Grammar and punctuation problems are underlined in blue as you type: words like “to to” and “a apple”, stray capitals (“HIs”), wrong plurals, doubled spaces and short ellipses. Right-click one to see what's wrong, apply a fix, ignore it for the session, or turn that check off. Character and place names are never flagged. Checking runs on your Mac with [Harper](https://writewithharper.com); nothing is sent anywhere.
+- Settings → Grammar turns grammar checking on or off and lists the checks you've turned off, each with a button to turn it back on. Edit → Underline grammar problems also turns it on or off.
+- Harper's style advice (“very good” → “excellent”) and the rules that misfire on fiction are left out.
+
 ## [0.4.2] - 2026-12-03
 
 ### Changed
@@ -163,7 +171,8 @@ The original app, as Novelist. Not tagged.
 - Book-wide find and replace.
 - Markdown and plain-text import and export.
 
-[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.4.2...HEAD
+[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.4.3...HEAD
+[0.4.3]: https://github.com/rakmaster/wordmill/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/rakmaster/wordmill/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/rakmaster/wordmill/compare/v0.3.8...v0.4.1
 [0.3.8]: https://github.com/rakmaster/wordmill/compare/v0.3.7...v0.3.8

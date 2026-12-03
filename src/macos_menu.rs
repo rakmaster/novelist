@@ -28,6 +28,7 @@ pub enum MenuAction {
     FindReplace,
     CheckSpelling,
     ToggleSpell,
+    ToggleGrammar,
     Settings,
     CleanSpacing,
     Format(FormatCmd),
@@ -55,6 +56,7 @@ impl MenuAction {
             "replace" => Self::FindReplace,
             "spell" => Self::CheckSpelling,
             "spell_on" => Self::ToggleSpell,
+            "grammar_on" => Self::ToggleGrammar,
             "settings" => Self::Settings,
             "clean_spacing" => Self::CleanSpacing,
             "fmt_bold" => Self::Format(FormatCmd::Bold),
@@ -74,6 +76,7 @@ pub struct NativeMenu {
     _menu: Menu,
     undo: MenuItem,
     spell_on: CheckMenuItem,
+    grammar_on: CheckMenuItem,
 }
 
 impl NativeMenu {
@@ -147,6 +150,7 @@ impl NativeMenu {
             true,
             None,
         );
+        let grammar_on = CheckMenuItem::with_id(MenuId::new("grammar_on"), "Underline grammar problems", true, true, None);
         let _ = edit_menu.append_items(&[
             &undo,
             &sep(),
@@ -157,6 +161,7 @@ impl NativeMenu {
             &item("clean_spacing", "Clean up manuscript spacing", None),
             &sep(),
             &spell_on,
+            &grammar_on,
         ]);
 
         let format_menu = Submenu::new("Format", true);
@@ -176,12 +181,13 @@ impl NativeMenu {
         let _ = menu.append_items(&[&app_menu, &file_menu, &edit_menu, &format_menu]);
         menu.init_for_nsapp();
 
-        Self { _menu: menu, undo, spell_on }
+        Self { _menu: menu, undo, spell_on, grammar_on }
     }
 
     /// Reflect app state that can change outside the menu each frame.
-    pub fn sync(&self, spell_on: bool, can_undo: bool) {
+    pub fn sync(&self, spell_on: bool, grammar_on: bool, can_undo: bool) {
         self.spell_on.set_checked(spell_on);
+        self.grammar_on.set_checked(grammar_on);
         self.undo.set_enabled(can_undo);
     }
 

@@ -1,4 +1,5 @@
 use crate::format::{self, ListKind, Style};
+use crate::grammar::{self, Found, GrammarChecker};
 use crate::model::{Node, NodeId};
 use crate::search::{self, Query};
 use crate::spell::SpellChecker;
@@ -30,10 +31,15 @@ pub enum FormatCmd {
 pub enum SpellAction {
     Ignore(String),
     Add(String),
+    /// Ignore a grammar issue for this session: its rule and flagged text.
+    IgnoreGrammar((String, String)),
+    /// Turn off one of the grammar rules.
+    GrammarRuleOff(String),
 }
 
 pub struct Env<'a> {
     pub spell: Option<&'a SpellChecker>,
+    pub grammar: Option<&'a GrammarChecker>,
     pub spell_actions: &'a mut Vec<SpellAction>,
     pub query: Option<&'a Query>,
     pub current: Option<(NodeId, Range<usize>)>,
@@ -62,6 +68,16 @@ fn contains(list: &[Range<usize>], pos: usize) -> bool {
     list.get(i).is_some_and(|r| r.start <= pos)
 }
 
+/// Spelling and grammar checkers for a text, if they're on.
+#[derive(Clone, Copy, Default)]
+struct Checks<'a> {
+    spell: Option<&'a SpellChecker>,
+    grammar: Option<&'a GrammarChecker>,
+}
+
+/// Grammar is underlined in blue, spelling in red, as most editors do.
+const GRAMMAR_BLUE: Color32 = Color32::from_rgb(40, 110, 225);
+
 /// How editor text looks: its size, its colours (`weak` for the formatting
 /// markers) and whether it's in manuscript layout.
 #[derive(Clone, Copy)]
@@ -76,17 +92,21 @@ fn build_job(
     text: &str,
     wrap: f32,
     look: Look,
-    spell: Option<&SpellChecker>,
+    checks: Checks,
     highlights: &[Range<usize>],
     current: Option<&Range<usize>>,
 ) -> LayoutJob {
     let Look { size, color, weak, manuscript } = look;
     let spans = format::spans(text);
     let span_ranges: Vec<Range<usize>> = spans.iter().map(|s| s.0.clone()).collect();
-    let bad = spell.map(|s| s.misspellings(text)).unwrap_or_default();
+    let bad = checks.spell.map(|s| s.misspellings(text)).unwrap_or_default();
+    let mut grammar: Vec<Range<usize>> =
+        checks.grammar.map(|g| g.issues(text)).unwrap_or_default().into_iter().map(|f| f.range).collect();
+    // Overlapping issues would confuse the lookup below; keep the first.
+    grammar.dedup_by(|b, a| b.start < a.end);
 
     let mut points = vec![0, text.len()];
-    for r in span_ranges.iter().chain(&bad).chain(highlights) {
+    for r in span_ranges.iter().chain(&bad).chain(&grammar).chain(highlights) {
         points.push(r.start);
         points.push(r.end);
     }
@@ -125,6 +145,8 @@ fn build_job(
         }
         if !style.marker && contains(&bad, a) {
             fmt.underline = Stroke::new(1.5, Color32::from_rgb(220, 50, 50));
+        } else if !style.marker && contains(&grammar, a) {
+            fmt.underline = Stroke::new(1.5, GRAMMAR_BLUE);
         }
         if current.is_some_and(|c| c.start <= a && a < c.end) {
             fmt.background = Color32::from_rgb(255, 150, 40);
@@ -139,6 +161,29 @@ fn build_job(
         }
     }
     job
+}
+
+/// A misspelled word or a grammar issue, for the right-click menu.
+#[derive(Clone)]
+enum Flag {
+    Spelling(Range<usize>),
+    Grammar(Found),
+}
+
+impl Flag {
+    fn range(&self) -> &Range<usize> {
+        match self {
+            Flag::Spelling(r) => r,
+            Flag::Grammar(f) => &f.range,
+        }
+    }
+}
+
+/// Everything flagged in `text`, spelling first so it wins where both apply.
+fn flags(text: &str, checks: Checks) -> Vec<Flag> {
+    let spelling = checks.spell.map(|s| s.misspellings(text)).unwrap_or_default().into_iter().map(Flag::Spelling);
+    let grammar = checks.grammar.map(|g| g.issues(text)).unwrap_or_default().into_iter().map(Flag::Grammar);
+    spelling.chain(grammar).collect()
 }
 
 fn byte_to_char(s: &str, b: usize) -> usize {
@@ -222,7 +267,7 @@ pub fn styled_multiline(
     let look =
         Look { size, color: ui.visuals().text_color(), weak: ui.visuals().weak_text_color(), manuscript: false };
     let mut layouter = |ui: &egui::Ui, text: &dyn TextBuffer, wrap: f32| {
-        let job = build_job(text.as_str(), wrap, look, None, &[], None);
+        let job = build_job(text.as_str(), wrap, look, Checks::default(), &[], None);
         ui.fonts_mut(|f| f.layout_job(job))
     };
     let mut out = egui::TextEdit::multiline(text)
@@ -258,6 +303,7 @@ pub fn body_editor(
     changed |= list_tab(ui, id, &mut node.body);
 
     let spell = env.spell;
+    let checks = Checks { spell, grammar: env.grammar };
     let query = env.query;
     let current = env.current.as_ref().filter(|(n, _)| *n == node.id).map(|(_, r)| r.clone());
     let look = Look {
@@ -270,7 +316,7 @@ pub fn body_editor(
     let mut layouter = |ui: &egui::Ui, text: &dyn TextBuffer, wrap: f32| {
         let t = text.as_str();
         let hl = query.map(|q| search::find_in_text(t, q)).unwrap_or_default();
-        let job = build_job(t, wrap, look, spell, &hl, current.as_ref());
+        let job = build_job(t, wrap, look, checks, &hl, current.as_ref());
         ui.fonts_mut(|f| f.layout_job(job))
     };
 
@@ -304,76 +350,103 @@ pub fn body_editor(
 
     let menu_id = id.with("spell_menu");
     let menu_open = out.response.context_menu_opened();
-    let mut menu_range = None;
-    if let Some(spell) = spell.filter(|_| out.response.secondary_clicked() || menu_open) {
-        let bad = spell.misspellings(&node.body);
+    let mut menu: Option<Flag> = None;
+    if (spell.is_some() || env.grammar.is_some()) && (out.response.secondary_clicked() || menu_open) {
+        let flags = flags(&node.body, checks);
         if out.response.secondary_clicked() {
-            menu_range = out.response.interact_pointer_pos().and_then(|pos| {
+            menu = out.response.interact_pointer_pos().and_then(|pos| {
                 let rel = pos - out.galley_pos;
                 let rel = egui::pos2(rel.x, rel.y);
-                if !out
-                    .galley
-                    .rows
-                    .iter()
-                    .any(|row| row.rect_without_leading_space().contains(rel))
-                {
+                if !out.galley.rows.iter().any(|row| row.rect_without_leading_space().contains(rel)) {
                     return None;
                 }
-                let cursor = out.galley.cursor_from_pos(rel.to_vec2());
-                let char_index = cursor.index.0;
+                let char_index = out.galley.cursor_from_pos(rel.to_vec2()).index.0;
                 let byte = char_to_byte(&node.body, char_index);
-                let previous = char_index
-                    .checked_sub(1)
-                    .map(|i| char_to_byte(&node.body, i));
-                bad.iter()
-                    .find(|r| {
-                        (r.start <= byte && byte < r.end)
-                            || previous.is_some_and(|p| r.start <= p && p < r.end)
-                    })
-                    .cloned()
+                let previous = char_index.checked_sub(1).map(|i| char_to_byte(&node.body, i));
+                let at = |r: &Range<usize>| {
+                    (r.start <= byte && byte < r.end) || previous.is_some_and(|p| r.start <= p && p < r.end)
+                };
+                flags.iter().find(|f| at(f.range())).cloned()
             });
-            if let Some(range) = &menu_range {
-                ui.memory_mut(|m| m.data.insert_temp(menu_id, range.clone()));
-            } else {
-                ui.memory_mut(|m| m.data.remove::<Range<usize>>(menu_id));
+            match &menu {
+                Some(flag) => ui.memory_mut(|m| {
+                    m.data.insert_temp(menu_id, flag.range().clone());
+                }),
+                None => ui.memory_mut(|m| {
+                    m.data.remove::<Range<usize>>(menu_id);
+                }),
             }
         } else {
-            menu_range = ui
-                .memory(|m| m.data.get_temp::<Range<usize>>(menu_id))
-                .filter(|r| bad.contains(r));
-            if menu_range.is_none() {
+            let remembered = ui.memory(|m| m.data.get_temp::<Range<usize>>(menu_id));
+            menu = remembered.and_then(|r| flags.into_iter().find(|f| *f.range() == r));
+            if menu.is_none() {
                 ui.memory_mut(|m| m.data.remove::<Range<usize>>(menu_id));
             }
         }
     }
 
-    if let Some(range) = menu_range {
-        let word = node.body[range.clone()].to_string();
-        let suggestions = spell.map(|s| s.suggest(&word)).unwrap_or_default();
-        out.response.context_menu(|ui| {
-            ui.label(egui::RichText::new(&word).strong());
-            ui.separator();
-            if suggestions.is_empty() {
-                ui.weak("No suggestions");
-            } else {
-                for s in suggestions {
-                    if ui.button(&s).clicked() {
-                        node.body.replace_range(range.clone(), &s);
+    match menu {
+        Some(Flag::Spelling(range)) => {
+            let word = node.body[range.clone()].to_string();
+            let suggestions = spell.map(|s| s.suggest(&word)).unwrap_or_default();
+            out.response.context_menu(|ui| {
+                ui.label(egui::RichText::new(&word).strong());
+                ui.separator();
+                if suggestions.is_empty() {
+                    ui.weak("No suggestions");
+                } else {
+                    for s in suggestions {
+                        if ui.button(&s).clicked() {
+                            node.body.replace_range(range.clone(), &s);
+                            changed = true;
+                            ui.close();
+                        }
+                    }
+                }
+                ui.separator();
+                if ui.button("Ignore for this session").clicked() {
+                    env.spell_actions.push(SpellAction::Ignore(word.clone()));
+                    ui.close();
+                }
+                if ui.button("Add to dictionary").clicked() {
+                    env.spell_actions.push(SpellAction::Add(word.clone()));
+                    ui.close();
+                }
+            });
+        }
+        Some(Flag::Grammar(found)) => {
+            let key = found.key(&node.body);
+            out.response.context_menu(|ui| {
+                ui.set_max_width(320.0);
+                ui.label(egui::RichText::new(grammar::rule_title(&found.issue.rule)).strong());
+                ui.label(&found.issue.message);
+                ui.separator();
+                if found.issue.fixes.is_empty() {
+                    ui.weak("No suggested fix");
+                }
+                for (label, with) in &found.issue.fixes {
+                    if ui.button(label).clicked() {
+                        node.body.replace_range(found.range.clone(), with);
                         changed = true;
                         ui.close();
                     }
                 }
-            }
-            ui.separator();
-            if ui.button("Ignore for this session").clicked() {
-                env.spell_actions.push(SpellAction::Ignore(word.clone()));
-                ui.close();
-            }
-            if ui.button("Add to dictionary").clicked() {
-                env.spell_actions.push(SpellAction::Add(word.clone()));
-                ui.close();
-            }
-        });
+                ui.separator();
+                if ui.button("Ignore for this session").clicked() {
+                    env.spell_actions.push(SpellAction::IgnoreGrammar(key.clone()));
+                    ui.close();
+                }
+                if ui
+                    .button("Turn off this check")
+                    .on_hover_text("Turn it back on in Settings → Grammar")
+                    .clicked()
+                {
+                    env.spell_actions.push(SpellAction::GrammarRuleOff(found.issue.rule.clone()));
+                    ui.close();
+                }
+            });
+        }
+        None => {}
     }
 
     if out.response.has_focus() {

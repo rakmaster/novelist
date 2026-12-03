@@ -1,5 +1,5 @@
 //! Preferences that apply to every book: the editor's font size and
-//! manuscript layout, the theme, spellcheck, the Format tab's preview and
+//! manuscript layout, the theme, spelling and grammar checking, the Format tab's preview and
 //! the PDF export choices. Saved as JSON in the config folder whenever one
 //! changes, and read at startup.
 
@@ -16,6 +16,9 @@ pub struct Settings {
     pub manuscript_layout: bool,
     pub theme: Theme,
     pub spellcheck: bool,
+    pub grammar: bool,
+    /// Grammar rules the author turned off, by Harper's name for them.
+    pub grammar_off: Vec<String>,
     pub format_device: Device,
     pub format_text: TextSize,
     pub format_thumbnails: bool,
@@ -33,6 +36,8 @@ impl Default for Settings {
             manuscript_layout: true,
             theme: Theme::System,
             spellcheck: true,
+            grammar: true,
+            grammar_off: Vec::new(),
             format_device: Device::default(),
             format_text: TextSize::default(),
             format_thumbnails: true,
@@ -50,6 +55,7 @@ impl Default for Settings {
 pub enum Topic {
     #[default]
     Editor,
+    Grammar,
     Appearance,
     Manuscripts,
     Export,
@@ -57,12 +63,13 @@ pub enum Topic {
 }
 
 impl Topic {
-    pub const ALL: [Topic; 5] =
-        [Topic::Editor, Topic::Appearance, Topic::Manuscripts, Topic::Export, Topic::AudioService];
+    pub const ALL: [Topic; 6] =
+        [Topic::Editor, Topic::Grammar, Topic::Appearance, Topic::Manuscripts, Topic::Export, Topic::AudioService];
 
     pub fn title(self) -> &'static str {
         match self {
             Topic::Editor => "Editor",
+            Topic::Grammar => "Grammar",
             Topic::Appearance => "Appearance",
             Topic::Manuscripts => "Manuscripts",
             Topic::Export => "Export",
@@ -74,6 +81,7 @@ impl Topic {
     pub fn keywords(self) -> &'static str {
         match self {
             Topic::Editor => "font size text manuscript layout double spacing indent spelling spellcheck dictionary",
+            Topic::Grammar => "grammar checking harper checks rules punctuation underline blue",
             Topic::Appearance => "theme dark light system colors mode",
             Topic::Manuscripts => "contact title page legal name pen name address phone email word odt agent",
             Topic::Export => "pdf page size trim print letter a4 chapters right-hand",
@@ -165,6 +173,8 @@ mod tests {
             manuscript_layout: false,
             theme: Theme::Dark,
             spellcheck: false,
+            grammar: false,
+            grammar_off: vec!["RepeatedWords".into()],
             format_device: Device::Tablet,
             format_text: TextSize::Large,
             format_thumbnails: false,
@@ -182,6 +192,7 @@ mod tests {
         assert!(Topic::Manuscripts.matches("Pen name"));
         assert!(Topic::AudioService.matches("eleven"));
         assert!(Topic::Export.matches(""));
+        assert!(Topic::Grammar.matches("punctuation"));
         assert!(!Topic::Appearance.matches("pdf"));
         assert!(Topic::ALL.iter().all(|t| t.matches(t.title())));
     }

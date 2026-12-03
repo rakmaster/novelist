@@ -14,6 +14,7 @@ use crate::model::{
 use crate::search::{self, Match, Query};
 use crate::versions;
 use crate::shots::{self, Inject, Shot, Shots};
+use crate::grammar::GrammarChecker;
 use crate::spell::SpellChecker;
 use eframe::egui::{self, Align, Align2, Color32, FontFamily, FontId, Key, Sense, Stroke, vec2};
 use std::collections::HashMap;
@@ -269,6 +270,10 @@ pub struct App {
     manuscript_format: bool,
     spell: SpellChecker,
     spell_on: bool,
+    grammar: GrammarChecker,
+    grammar_on: bool,
+    /// Grammar rules turned off in Settings or from the right-click menu.
+    grammar_off: Vec<String>,
     spell_open: bool,
     spell_suggestions: Option<(String, Vec<String>)>,
     import_open: bool,
@@ -407,6 +412,9 @@ impl App {
             font_size: 20.0,
             manuscript_format: true,
             spell_on: true,
+            grammar: GrammarChecker::new(Some(cc.egui_ctx.clone())),
+            grammar_on: true,
+            grammar_off: Vec::new(),
             spell_open: false,
             spell_suggestions: None,
             import_open: false,
@@ -1032,6 +1040,7 @@ impl App {
         terms.dedup();
         if terms != self.spell_terms {
             self.spell.set_extra(terms.clone());
+            self.grammar.set_names(terms.clone());
             self.spell_terms = terms;
         }
     }
@@ -1877,6 +1886,9 @@ impl App {
             book,
             spell,
             spell_on,
+            grammar,
+            grammar_on,
+            grammar_off,
             find,
             selected,
             font_size,
@@ -1903,6 +1915,7 @@ impl App {
         let mut spell_actions = Vec::new();
         let mut env = Env {
             spell: spell_on.then_some(&*spell),
+            grammar: grammar_on.then_some(&*grammar),
             spell_actions: &mut spell_actions,
             query,
             current,
@@ -2005,6 +2018,13 @@ impl App {
         for action in spell_actions {
             match action {
                 SpellAction::Ignore(word) => spell.add_word(&word),
+                SpellAction::IgnoreGrammar(key) => grammar.ignore(key),
+                SpellAction::GrammarRuleOff(rule) => {
+                    if !grammar_off.contains(&rule) {
+                        grammar_off.push(rule);
+                        grammar.set_off_rules(grammar_off);
+                    }
+                }
                 SpellAction::Add(word) => {
                     spell.add_word(&word);
                     if !book.custom_words.contains(&word) {
@@ -5156,7 +5176,7 @@ impl eframe::App for App {
                 self.native_menu = Some(NativeMenu::new());
             }
             let menu = self.native_menu.as_ref().unwrap();
-            menu.sync(self.spell_on, !self.undo.is_empty());
+            menu.sync(self.spell_on, self.grammar_on, !self.undo.is_empty());
             for action in menu.poll() {
                 match action {
                     MenuAction::New => self.request(&ctx, Pending::New),
@@ -5191,6 +5211,7 @@ impl eframe::App for App {
                     }
                     MenuAction::CheckSpelling => self.spell_open = true,
                     MenuAction::ToggleSpell => self.spell_on = !self.spell_on,
+                    MenuAction::ToggleGrammar => self.grammar_on = !self.grammar_on,
                     MenuAction::Settings => self.settings_open = true,
                     MenuAction::Format(cmd) => fmt = Some(cmd),
                     MenuAction::CleanSpacing => {
@@ -5357,6 +5378,7 @@ impl eframe::App for App {
                         ui.close();
                     }
                     ui.checkbox(&mut self.spell_on, "Underline misspelled words");
+                    ui.checkbox(&mut self.grammar_on, "Underline grammar problems");
                 });
                 #[cfg(not(target_os = "macos"))]
                 if ui.button("Settings…").clicked() {

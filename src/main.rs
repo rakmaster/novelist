@@ -25,6 +25,7 @@ mod recents;
 mod search;
 mod settings;
 mod shots;
+mod grammar;
 mod spell;
 mod templates;
 mod theme;
