@@ -1,6 +1,7 @@
 mod app;
 mod audio;
 mod autosave;
+mod contact;
 mod docx;
 mod editor;
 mod elevenlabs;

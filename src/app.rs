@@ -264,6 +264,8 @@ pub struct App {
     import_text: String,
     import_mode: ImportMode,
     settings_open: bool,
+    /// Contact details for the title page of Word manuscripts.
+    contact: crate::contact::Contact,
     /// Book-wide attribution stats and flagged lines (section, paragraph),
     /// keyed by a hash of everything attribution depends on.
     audio_cache: Option<(u64, crate::audio::Stats, Vec<(NodeId, String)>)>,
@@ -439,6 +441,7 @@ impl App {
             last_title: String::new(),
             launcher: true,
             recents: crate::recents::load(),
+            contact: crate::contact::Contact::load(),
             launcher_error: String::new(),
             splash_texture: load_splash_texture(&cc.egui_ctx),
             #[cfg(target_os = "macos")]
@@ -761,10 +764,16 @@ impl App {
     }
 
     fn export_docx(&mut self) {
-        self.export_file("Word manuscript", "docx", crate::docx::export);
+        let contact = self.contact.clone();
+        self.export_file("Word manuscript", "docx", move |book, path| crate::docx::export(book, &contact, path));
     }
 
-    fn export_file(&mut self, kind: &str, ext: &str, write: fn(&Book, &std::path::Path) -> std::io::Result<()>) {
+    fn export_file(
+        &mut self,
+        kind: &str,
+        ext: &str,
+        write: impl FnOnce(&Book, &std::path::Path) -> std::io::Result<()>,
+    ) {
         if let Some(p) = rfd::FileDialog::new()
             .add_filter(kind, &[ext])
             .set_file_name(format!("{}.{ext}", self.book.title))
@@ -3311,6 +3320,8 @@ impl App {
                     egui::widgets::global_theme_preference_buttons(ui);
                 });
                 ui.separator();
+                self.contact_ui(ui);
+                ui.separator();
                 let h = ui.heading("Audio service");
                 if std::mem::take(&mut self.settings_focus_audio) {
                     h.scroll_to_me(Some(Align::TOP));
@@ -3318,6 +3329,31 @@ impl App {
                 self.audio_service_ui(ui);
             });
         self.settings_open = open;
+    }
+
+    fn contact_ui(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Manuscript title page");
+        ui.weak("Optional. Shown under your name at the top of Word manuscripts, so agents and editors can reach you. Leave blank to show just your name.");
+        ui.add_space(4.0);
+        let before = self.contact.clone();
+        let c = &mut self.contact;
+        egui::Grid::new("contact").num_columns(2).spacing([8.0, 6.0]).show(ui, |ui| {
+            ui.label("Legal name");
+            ui.add(egui::TextEdit::singleline(&mut c.legal_name).hint_text("If you write under a pen name").desired_width(300.0));
+            ui.end_row();
+            ui.label("Address");
+            ui.add(egui::TextEdit::multiline(&mut c.address).desired_rows(3).desired_width(300.0));
+            ui.end_row();
+            ui.label("Phone");
+            ui.add(egui::TextEdit::singleline(&mut c.phone).desired_width(300.0));
+            ui.end_row();
+            ui.label("Email");
+            ui.add(egui::TextEdit::singleline(&mut c.email).desired_width(300.0));
+            ui.end_row();
+        });
+        if self.contact != before {
+            self.contact.save();
+        }
     }
 
     // ---------- audio setup ----------

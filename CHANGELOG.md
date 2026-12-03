@@ -17,6 +17,7 @@ below when it changes.
 ### Added
 
 - **Export Word manuscript.** File → Export Word manuscript… saves a .docx in standard manuscript format, the layout agents and editors ask for: 12 pt Times New Roman, double-spaced, half-inch paragraph indents and one-inch margins; a title page with your name, an approximate word count ("about 82,000 words") and the title and byline halfway down; "Surname / TITLE / page" at the top of every page after it; each part and chapter starting a third of the way down a new page; `#` for scene breaks; and END after the last line. Italics, bold and underlining are kept. Chapters use Word's heading styles, so they show in Word's navigation pane. The Book style isn't used here; it's for the ebook.
+- **Contact details for manuscripts.** Settings → Manuscript title page holds an optional legal name (for pen names), address, phone and email. When filled in, they appear under your name on the Word manuscript's title page; the byline still uses the book's author. They're saved with Wordmill's settings, so every book uses them.
 
 ### Fixed
 

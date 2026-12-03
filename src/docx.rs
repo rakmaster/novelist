@@ -11,13 +11,14 @@ use std::io::{Cursor, Write};
 use zip::CompressionMethod;
 use zip::write::{SimpleFileOptions, ZipWriter};
 
+use crate::contact::Contact;
 use crate::manuscript::{self, Block, Opening, OpeningKind, Run, escape_xml as esc};
 use crate::model::Book;
 
 /// Write the book as a Word document.
-pub fn export(book: &Book, path: &std::path::Path) -> std::io::Result<()> {
+pub fn export(book: &Book, contact: &Contact, path: &std::path::Path) -> std::io::Result<()> {
     let modified = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();
-    std::fs::write(path, build(book, &modified)?)
+    std::fs::write(path, build(book, contact, &modified)?)
 }
 
 const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
@@ -26,7 +27,7 @@ const R: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relations
 const INCH: u32 = 1440;
 
 /// The document as bytes. `modified` is the timestamp in its properties.
-pub fn build(book: &Book, modified: &str) -> std::io::Result<Vec<u8>> {
+pub fn build(book: &Book, contact: &Contact, modified: &str) -> std::io::Result<Vec<u8>> {
     let title = match book.title.trim() {
         "" => "Untitled",
         t => t,
@@ -40,7 +41,7 @@ pub fn build(book: &Book, modified: &str) -> std::io::Result<Vec<u8>> {
     put("[Content_Types].xml", CONTENT_TYPES)?;
     put("_rels/.rels", ROOT_RELS)?;
     put("word/_rels/document.xml.rels", DOCUMENT_RELS)?;
-    put("word/document.xml", &document(book, title))?;
+    put("word/document.xml", &document(book, contact, title))?;
     put("word/styles.xml", &styles())?;
     put(
         "word/settings.xml",
@@ -165,22 +166,33 @@ pub fn approximate_words(words: usize) -> String {
     format!("about {grouped} words")
 }
 
-fn document(book: &Book, title: &str) -> String {
+fn document(book: &Book, contact: &Contact, title: &str) -> String {
     let mut body = String::new();
     let author = book.author.trim();
 
-    // Title page: name top left, word count top right, title and byline halfway down.
+    // Title page: name and any contact details top left, word count top
+    // right, title and byline halfway down.
     let page_width = 12240 - 2 * INCH;
+    let lines = contact.title_page_lines(author);
     let _ = write!(
         body,
         r#"<w:p><w:pPr><w:pStyle w:val="TitlePage"/><w:tabs><w:tab w:val="right" w:pos="{page_width}"/></w:tabs></w:pPr><w:r><w:t xml:space="preserve">{}</w:t></w:r><w:r><w:tab/><w:t>{}</w:t></w:r></w:p>"#,
-        esc(author),
+        esc(lines.first().map_or("", String::as_str)),
         approximate_words(book.total_word_count())
     );
+    for line in lines.iter().skip(1) {
+        let _ = write!(
+            body,
+            r#"<w:p><w:pPr><w:pStyle w:val="TitlePage"/></w:pPr><w:r><w:t xml:space="preserve">{}</w:t></w:r></w:p>"#,
+            esc(line)
+        );
+    }
+    // Each contact line takes about 0.19", so the title stays halfway down.
+    let extra = u32::try_from(lines.len().saturating_sub(1)).unwrap_or(0);
     let _ = write!(
         body,
         r#"<w:p><w:pPr><w:pStyle w:val="TitlePage"/><w:spacing w:before="{}" w:line="480" w:lineRule="auto"/><w:jc w:val="center"/></w:pPr><w:r><w:t>{}</w:t></w:r></w:p>"#,
-        INCH * 7 / 2,
+        (INCH * 7 / 2).saturating_sub(extra * 276).max(INCH),
         esc(&title.to_uppercase())
     );
     if !book.front.subtitle.trim().is_empty() {
@@ -380,7 +392,7 @@ mod tests {
 
     #[test]
     fn has_the_parts_word_needs() {
-        let bytes = build(&sample(), "2026-12-03T00:00:00Z").unwrap();
+        let bytes = build(&sample(), &Contact::default(), "2026-12-03T00:00:00Z").unwrap();
         let types = part(&bytes, "[Content_Types].xml");
         for p in
             ["/word/document.xml", "/word/styles.xml", "/word/settings.xml", "/word/header1.xml", "/docProps/core.xml"]
@@ -393,8 +405,23 @@ mod tests {
     }
 
     #[test]
+    fn puts_contact_details_under_the_name() {
+        let contact =
+            Contact { legal_name: "Ana Saavedra".into(), email: "ana@example.com".into(), ..Contact::default() };
+        let doc = part(&build(&sample(), &contact, "2026-12-03T00:00:00Z").unwrap(), "word/document.xml");
+        assert!(doc.contains("Ana Saavedra</w:t></w:r><w:r><w:tab/><w:t>about 100 words"));
+        assert!(
+            doc.contains(
+                r#"<w:pStyle w:val="TitlePage"/></w:pPr><w:r><w:t xml:space="preserve">ana@example.com</w:t>"#
+            )
+        );
+        assert!(doc.contains("<w:t>by Ana de Cervantes</w:t>"), "the byline keeps the author name");
+        assert!(doc.contains(r#"w:before="4764""#), "the title moves up a line");
+    }
+
+    #[test]
     fn lays_the_book_out_as_a_manuscript() {
-        let doc = part(&build(&sample(), "2026-12-03T00:00:00Z").unwrap(), "word/document.xml");
+        let doc = part(&build(&sample(), &Contact::default(), "2026-12-03T00:00:00Z").unwrap(), "word/document.xml");
         // Title page.
         assert!(doc.contains("Ana de Cervantes</w:t></w:r><w:r><w:tab/><w:t>about 100 words</w:t>"));
         assert!(doc.contains("<w:t>THE MILLS &amp; THE PLAIN</w:t>") && doc.contains("<w:t>by Ana de Cervantes</w:t>"));
