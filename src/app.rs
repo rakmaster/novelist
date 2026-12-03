@@ -757,14 +757,22 @@ impl App {
     }
 
     fn export_epub(&mut self) {
+        self.export_file("EPUB ebook", "epub", crate::epub::export);
+    }
+
+    fn export_docx(&mut self) {
+        self.export_file("Word manuscript", "docx", crate::docx::export);
+    }
+
+    fn export_file(&mut self, kind: &str, ext: &str, write: fn(&Book, &std::path::Path) -> std::io::Result<()>) {
         if let Some(p) = rfd::FileDialog::new()
-            .add_filter("EPUB ebook", &["epub"])
-            .set_file_name(format!("{}.epub", self.book.title))
+            .add_filter(kind, &[ext])
+            .set_file_name(format!("{}.{ext}", self.book.title))
             .save_file()
         {
-            self.message = match crate::epub::export(&self.book, &p) {
+            self.message = match write(&self.book, &p) {
                 Ok(()) => format!("Exported {}", p.file_name().unwrap_or_default().to_string_lossy()),
-                Err(e) => format!("EPUB export failed: {e}"),
+                Err(e) => format!("{kind} export failed: {e}"),
             };
         }
     }
@@ -5286,6 +5294,7 @@ impl eframe::App for App {
                     }
                     MenuAction::Import => self.import_open = true,
                     MenuAction::ExportEpub => self.export_epub(),
+                    MenuAction::ExportDocx => self.export_docx(),
                     MenuAction::ExportMarkdown => self.export(true),
                     MenuAction::ExportText => self.export(false),
                     MenuAction::ExportAudio => {
@@ -5399,6 +5408,10 @@ impl eframe::App for App {
                     ui.separator();
                     if ui.button("Export EPUB…").clicked() {
                         self.export_epub();
+                        ui.close();
+                    }
+                    if ui.button("Export Word manuscript…").clicked() {
+                        self.export_docx();
                         ui.close();
                     }
                     if ui.button("Export Markdown…").clicked() {

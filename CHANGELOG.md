@@ -12,6 +12,16 @@ below when it changes.
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-03
+
+### Added
+
+- **Export Word manuscript.** File → Export Word manuscript… saves a .docx in standard manuscript format, the layout agents and editors ask for: 12 pt Times New Roman, double-spaced, half-inch paragraph indents and one-inch margins; a title page with your name, an approximate word count ("about 82,000 words") and the title and byline halfway down; "Surname / TITLE / page" at the top of every page after it; each part and chapter starting a third of the way down a new page; `#` for scene breaks; and END after the last line. Italics, bold and underlining are kept. Chapters use Word's heading styles, so they show in Word's navigation pane. The Book style isn't used here; it's for the ebook.
+
+### Fixed
+
+- A line of `***` or `* * *` is now a scene break everywhere, as a lone `#` already was: the Format tab and EPUB draw it in the Book style instead of a blank line. Audio already treated it as one.
+
 ## [0.3.2] - 2026-12-03
 
 ### Added
@@ -85,7 +95,8 @@ The original app, as Novelist. Not tagged.
 - Book-wide find and replace.
 - Markdown and plain-text import and export.
 
-[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.3.2...HEAD
+[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.3.3...HEAD
+[0.3.3]: https://github.com/rakmaster/wordmill/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/rakmaster/wordmill/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/rakmaster/wordmill/compare/v0.2.0...v0.3.1
 [0.2.0]: https://github.com/rakmaster/wordmill/releases/tag/v0.2.0

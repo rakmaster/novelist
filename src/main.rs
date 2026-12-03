@@ -1,6 +1,7 @@
 mod app;
 mod audio;
 mod autosave;
+mod docx;
 mod editor;
 mod elevenlabs;
 mod epub;
@@ -9,6 +10,7 @@ mod icons;
 mod import;
 #[cfg(target_os = "macos")]
 mod macos_menu;
+mod manuscript;
 mod model;
 mod pages;
 mod portrait;
