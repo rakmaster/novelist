@@ -768,6 +768,11 @@ impl App {
         self.export_file("Word manuscript", "docx", move |book, path| crate::docx::export(book, &contact, path));
     }
 
+    fn export_odt(&mut self) {
+        let contact = self.contact.clone();
+        self.export_file("OpenDocument manuscript", "odt", move |book, path| crate::odt::export(book, &contact, path));
+    }
+
     fn export_file(
         &mut self,
         kind: &str,
@@ -5331,6 +5336,7 @@ impl eframe::App for App {
                     MenuAction::Import => self.import_open = true,
                     MenuAction::ExportEpub => self.export_epub(),
                     MenuAction::ExportDocx => self.export_docx(),
+                    MenuAction::ExportOdt => self.export_odt(),
                     MenuAction::ExportMarkdown => self.export(true),
                     MenuAction::ExportText => self.export(false),
                     MenuAction::ExportAudio => {
@@ -5448,6 +5454,10 @@ impl eframe::App for App {
                     }
                     if ui.button("Export Word manuscript…").clicked() {
                         self.export_docx();
+                        ui.close();
+                    }
+                    if ui.button("Export ODT manuscript…").clicked() {
+                        self.export_odt();
                         ui.close();
                     }
                     if ui.button("Export Markdown…").clicked() {

@@ -12,6 +12,12 @@ below when it changes.
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-03
+
+### Added
+
+- **Export ODT manuscript.** File → Export ODT manuscript… saves an OpenDocument text file for LibreOffice, in the same standard manuscript format as the Word export: the title page with your name, contact details from Settings and approximate word count; "Surname / TITLE / page" at the top of every page after it; double-spaced Times New Roman with half-inch indents; each part and chapter on a new page; `#` scene breaks; and END. Chapters show in LibreOffice's Navigator.
+
 ## [0.3.3] - 2026-12-03
 
 ### Added
@@ -96,7 +102,8 @@ The original app, as Novelist. Not tagged.
 - Book-wide find and replace.
 - Markdown and plain-text import and export.
 
-[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.3.3...HEAD
+[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.3.4...HEAD
+[0.3.4]: https://github.com/rakmaster/wordmill/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/rakmaster/wordmill/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/rakmaster/wordmill/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/rakmaster/wordmill/compare/v0.2.0...v0.3.1

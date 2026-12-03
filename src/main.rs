@@ -13,6 +13,7 @@ mod import;
 mod macos_menu;
 mod manuscript;
 mod model;
+mod odt;
 mod pages;
 mod portrait;
 mod recents;
