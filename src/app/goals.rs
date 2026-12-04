@@ -59,7 +59,7 @@ impl App {
         let mut on = self.book.goals.log_on;
         if ui.checkbox(&mut on, "Keep a writing log for this book").changed() {
             self.book.goals.log_on = on;
-            self.log = on.then(|| crate::writing_log::Tracker::new(&self.book, crate::writing_log::today()));
+            self.log = on.then(|| crate::writing_log::Tracker::starting_now(&self.book));
             self.dirty = true;
         }
         if !on {
@@ -119,7 +119,7 @@ impl App {
         match self.book.goals.pace(self.book.total_word_count(), today) {
             Some(Pace::PerDay { words, days }) => {
                 let target = fmt_thousands(self.book.goals.target_words.unwrap_or(0) as usize);
-                let by = due.map(|d| d.format("%b %-d").to_string()).unwrap_or_default();
+                let by = due.map(|d| short_date(d, today)).unwrap_or_default();
                 ui.label(format!("About {} words a day would reach {target} by {by}.", fmt_thousands(words as usize)));
                 let days = if days == 1 { "1 day".to_string() } else { format!("{days} days") };
                 ui.weak(format!("An estimate over {days}, counting today. It's a guide, not a quota."));
@@ -136,6 +136,11 @@ impl App {
             None => {}
         }
     }
+}
+
+/// "Mar 31", or "Mar 31, 2028" when it isn't this year.
+fn short_date(d: NaiveDate, today: NaiveDate) -> String {
+    if d.year() == today.year() { d.format("%b %-d") } else { d.format("%b %-d, %Y") }.to_string()
 }
 
 fn first_of_month(d: NaiveDate) -> NaiveDate {
@@ -206,3 +211,20 @@ fn log_date(date: &str, today: chrono::NaiveDate) -> String {
     }
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dates_read_naturally() {
+        let today = NaiveDate::from_ymd_opt(2026, 12, 4).unwrap();
+        assert_eq!(log_date("2026-12-04", today), "Today");
+        assert_eq!(log_date("2026-12-03", today), "Yesterday");
+        assert_eq!(log_date("2026-11-30", today), "Mon, Nov 30");
+        assert_eq!(log_date("2025-12-30", today), "Dec 30, 2025");
+        assert_eq!(short_date(NaiveDate::from_ymd_opt(2026, 12, 31).unwrap(), today), "Dec 31");
+        assert_eq!(short_date(NaiveDate::from_ymd_opt(2027, 3, 31).unwrap(), today), "Mar 31, 2027");
+        assert_eq!(first_of_month(NaiveDate::from_ymd_opt(2027, 3, 31).unwrap()), NaiveDate::from_ymd_opt(2027, 3, 1).unwrap());
+    }
+}

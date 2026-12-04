@@ -659,7 +659,10 @@ impl App {
         self.log = book
             .goals
             .log_on
-            .then(|| crate::writing_log::Tracker::new(&book, crate::writing_log::today()));
+            .then(|| crate::writing_log::Tracker::starting_now(&book));
+        // A sprint belongs to the book it started in.
+        self.sprint = None;
+        self.sprint_done = None;
         self.book = book;
         self.path = path;
         self.dirty = false;
@@ -2909,9 +2912,13 @@ impl App {
                 self.update_log();
                 restored.goals.log_on = self.book.goals.log_on;
                 restored.goals.log = std::mem::take(&mut self.book.goals.log);
-                self.book = restored;
+                let current = std::mem::replace(&mut self.book, restored);
                 if self.log.is_some() {
-                    self.log = Some(crate::writing_log::Tracker::new(&self.book, crate::writing_log::today()));
+                    self.log = Some(crate::writing_log::Tracker::starting_now(&self.book));
+                }
+                // Nor does a running sprint count the restore as writing.
+                if let Some(s) = &mut self.sprint {
+                    s.rebase(&current, &self.book);
                 }
                 if self.selected.is_some_and(|s| self.book.find(s).is_none()) {
                     self.selected = self.book.roots.first().map(|n| n.id);

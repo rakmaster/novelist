@@ -68,6 +68,11 @@ impl Tracker {
         Tracker { date: today, base: Baseline::new(book), start: entry(book, today) }
     }
 
+    /// A tracker starting from the book as it is now.
+    pub fn starting_now(book: &Book) -> Self {
+        Tracker::new(book, today())
+    }
+
     /// Bring today's entry up to date with the book. Returns whether the log
     /// changed. On a new day, the previous day keeps what it had and counting
     /// starts again from the book as it is now.
@@ -155,6 +160,27 @@ mod tests {
         let id = b.add_child(None, "One").unwrap();
         b.find_mut(id).unwrap().body = text.into();
         (b, id)
+    }
+
+    /// How long the log and sprints take to compare a novel-length book.
+    /// `cargo test --release writing_log::tests::speed -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn speed() {
+        let mut b = Book::default();
+        let words: Vec<String> = (0..4000).map(|i| format!("word{}", i % 700)).collect();
+        let chapter = words.join(" ");
+        let ids: Vec<_> = (0..30).map(|i| b.add_child(None, &format!("Ch {i}")).unwrap()).collect();
+        for id in &ids {
+            b.find_mut(*id).unwrap().body = chapter.clone();
+        }
+        let base = Baseline::new(&b);
+        b.find_mut(ids[3]).unwrap().body.push_str(" one more sentence here");
+        let t = std::time::Instant::now();
+        for _ in 0..100 {
+            assert_eq!(base.changes(&b), (4, 0));
+        }
+        println!("120,000 words, one chapter edited: {:?} per comparison", t.elapsed() / 100);
     }
 
     #[test]
