@@ -127,23 +127,6 @@ fn shade(v: &egui::Visuals, t: f32) -> Color32 {
     v.panel_fill.lerp_to_gamma(v.text_color(), t)
 }
 
-/// "Today", "Yesterday", "Wed, Dec 2", or with the year when it isn't this one.
-fn log_date(date: &str, today: chrono::NaiveDate) -> String {
-    let Ok(d) = chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d") else {
-        return date.to_string();
-    };
-    use chrono::Datelike;
-    if d == today {
-        "Today".into()
-    } else if today.pred_opt() == Some(d) {
-        "Yesterday".into()
-    } else if d.year() == today.year() {
-        d.format("%a, %b %-d").to_string()
-    } else {
-        d.format("%b %-d, %Y").to_string()
-    }
-}
-
 fn fmt_thousands(n: usize) -> String {
     let s = n.to_string();
     let mut out = String::new();
@@ -261,6 +244,7 @@ struct FindState {
 }
 
 mod focus;
+mod goals;
 mod import_export;
 mod preferences;
 
@@ -2248,77 +2232,6 @@ impl App {
 
     /// The book-length target, from clicking the word count. Optional and
     /// off by default; it only ever shows how far the book has come.
-    fn target_ui(&mut self, ui: &mut egui::Ui) {
-        ui.set_width(280.0);
-        ui.label(egui::RichText::new("Book length target").strong());
-        ui.weak("Optional. Shows how far along the book is, next to the word count. Many novels run 70,000 to 100,000 words.");
-        ui.add_space(6.0);
-        let id = egui::Id::unique("target_words_input");
-        let mut text = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_else(|| {
-            self.book.goals.target_words.map(|t| fmt_thousands(t as usize)).unwrap_or_default()
-        });
-        let parsed: Option<u32> = text.chars().filter(char::is_ascii_digit).collect::<String>().parse().ok().filter(|n| *n > 0);
-        let mut set = false;
-        ui.horizontal(|ui| {
-            let r = ui.add(egui::TextEdit::singleline(&mut text).hint_text("80,000").desired_width(110.0));
-            ui.label("words");
-            set = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-        });
-        ui.data_mut(|d| d.insert_temp(id, text.clone()));
-        ui.horizontal(|ui| {
-            set |= ui.add_enabled(parsed.is_some(), egui::Button::new("Set target")).clicked();
-            if self.book.goals.target_words.is_some() && ui.button("Remove target").clicked() {
-                self.book.goals.target_words = None;
-                self.dirty = true;
-                ui.data_mut(|d| d.remove::<String>(id));
-                ui.close();
-            }
-        });
-        if set && let Some(n) = parsed {
-            if self.book.goals.target_words != Some(n) {
-                self.book.goals.target_words = Some(n);
-                self.dirty = true;
-            }
-            ui.data_mut(|d| d.remove::<String>(id));
-            ui.close();
-        }
-        ui.add_space(4.0);
-        ui.separator();
-        self.log_ui(ui);
-    }
-
-    fn log_ui(&mut self, ui: &mut egui::Ui) {
-        ui.label(egui::RichText::new("Writing log").strong());
-        let mut on = self.book.goals.log_on;
-        if ui.checkbox(&mut on, "Keep a writing log for this book").changed() {
-            self.book.goals.log_on = on;
-            self.log = on.then(|| crate::writing_log::Tracker::new(&self.book, crate::writing_log::today()));
-            self.dirty = true;
-        }
-        if !on {
-            ui.weak("Notes the words you add and remove each day, so a day of revising counts too.");
-            return;
-        }
-        if self.log.as_mut().is_some_and(|t| t.update(&mut self.book, crate::writing_log::today())) {
-            self.dirty = true;
-        }
-        if self.book.goals.log.is_empty() {
-            ui.weak("Days you write or revise will appear here.");
-            return;
-        }
-        let today = crate::writing_log::today();
-        egui::ScrollArea::vertical().max_height(180.0).show(ui, |ui| {
-            egui::Grid::new("writing_log").num_columns(3).spacing([14.0, 4.0]).show(ui, |ui| {
-                for day in self.book.goals.log.iter().rev() {
-                    ui.label(log_date(&day.date, today));
-                    ui.label(format!("{} added", fmt_thousands(day.added as usize)));
-                    ui.weak(format!("{} removed", fmt_thousands(day.removed as usize)));
-                    ui.end_row();
-                }
-            });
-        });
-    }
-
     /// Icons for Text, Characters, Background and Audio setup. Each name
     /// appears after the pointer has rested on it for a few seconds.
     fn rail_ui(&mut self, ui: &mut egui::Ui) {
