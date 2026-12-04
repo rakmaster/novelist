@@ -12,6 +12,12 @@ below when it changes.
 
 ## [Unreleased]
 
+## [0.5.5] - 2026-12-04
+
+### Added
+
+- **Writing sprints.** In the goals panel (click the word count in the status bar), choose 10, 15, 25, 45 or 60 minutes and start a sprint. While it runs, a grey "Sprint · 18 min left" sits in the status bar, or faintly in a corner in focus mode. At the end comes a celebration: confetti, a cheer such as "Nicely done!", and the new words in large type ("612 new words in 25 minutes", "and 40 trimmed along the way"), with Done and "Another 25 minutes". A sprint with no new words still gets a kind word. The celebration doesn't block writing, and if the window is in the background, the Dock icon bounces once. You can see the words so far or end the sprint early from the panel. Sprints aren't saved in the book.
+
 ## [0.5.4] - 2026-12-04
 
 ### Added
@@ -228,7 +234,8 @@ The original app, as Novelist. Not tagged.
 - Book-wide find and replace.
 - Markdown and plain-text import and export.
 
-[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.5.4...HEAD
+[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.5.5...HEAD
+[0.5.5]: https://github.com/rakmaster/wordmill/compare/v0.5.4...v0.5.5
 [0.5.4]: https://github.com/rakmaster/wordmill/compare/v0.5.3...v0.5.4
 [0.5.3]: https://github.com/rakmaster/wordmill/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/rakmaster/wordmill/compare/v0.5.1...v0.5.2

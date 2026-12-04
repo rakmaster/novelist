@@ -13,17 +13,59 @@ use chrono::NaiveDate;
 
 use crate::model::{Book, LogDay, Node, NodeId, count_words};
 
+/// The section texts at one moment, to count words added and removed since.
+pub struct Baseline(HashMap<NodeId, String>);
+
+impl Baseline {
+    pub fn new(book: &Book) -> Self {
+        Baseline(bodies(book))
+    }
+
+    /// Words added and removed in the book since the baseline was taken.
+    pub fn changes(&self, book: &Book) -> (u32, u32) {
+        let base = &self.0;
+        let (mut added, mut removed) = (0u32, 0u32);
+        let mut seen = 0;
+        visit(&book.roots, &mut |id, text| {
+            let before = match base.get(&id) {
+                Some(b) => {
+                    seen += 1;
+                    b.as_str()
+                }
+                None => "",
+            };
+            if before != text {
+                let (a, r) = diff(before, text);
+                added += a;
+                removed += r;
+            }
+        });
+        if seen < base.len() {
+            let mut now = std::collections::HashSet::new();
+            visit(&book.roots, &mut |id, _| {
+                now.insert(id);
+            });
+            for (id, text) in base {
+                if !now.contains(id) {
+                    removed += count_words(text) as u32;
+                }
+            }
+        }
+        (added, removed)
+    }
+}
+
 /// Compares the book with a baseline and keeps today's log entry current.
 pub struct Tracker {
     date: NaiveDate,
-    base: HashMap<NodeId, String>,
+    base: Baseline,
     /// Today's entry as it stood when the baseline was taken.
     start: (u32, u32),
 }
 
 impl Tracker {
     pub fn new(book: &Book, today: NaiveDate) -> Self {
-        Tracker { date: today, base: bodies(book), start: entry(book, today) }
+        Tracker { date: today, base: Baseline::new(book), start: entry(book, today) }
     }
 
     /// Bring today's entry up to date with the book. Returns whether the log
@@ -38,33 +80,7 @@ impl Tracker {
     }
 
     fn record(&self, book: &mut Book) -> bool {
-        let (mut added, mut removed) = (0u32, 0u32);
-        let mut seen = 0;
-        visit(&book.roots, &mut |id, text| {
-            let before = match self.base.get(&id) {
-                Some(b) => {
-                    seen += 1;
-                    b.as_str()
-                }
-                None => "",
-            };
-            if before != text {
-                let (a, r) = diff(before, text);
-                added += a;
-                removed += r;
-            }
-        });
-        if seen < self.base.len() {
-            let mut now = std::collections::HashSet::new();
-            visit(&book.roots, &mut |id, _| {
-                now.insert(id);
-            });
-            for (id, text) in &self.base {
-                if !now.contains(id) {
-                    removed += count_words(text) as u32;
-                }
-            }
-        }
+        let (added, removed) = self.base.changes(book);
         let (added, removed) = (self.start.0 + added, self.start.1 + removed);
         let date = key(self.date);
         let log = &mut book.goals.log;

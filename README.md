@@ -17,6 +17,7 @@ Grouped by where they live in the app. Each release's details are in [CHANGELOG.
 - **Book length target** — optional. Click the word count in the status bar to set one, and it shows how far along the book is (“42,000 words · 52% of 80,000”). Off until you set it, with no streaks or nagging.
 - **Target date** — optional, once a target is set. Pick a date from the calendar and Wordmill estimates a daily pace (“about 670 words a day would reach 80,000 by Mar 31”). It's a guide, not a quota.
 - **Writing log** — optional, in the same place. It notes the words you add and remove each day, so revision days count too, and shows only the days you worked: no streaks, no gaps, no reminders.
+- **Writing sprints** — in the same panel, pick 10 to 60 minutes and start. A quiet countdown sits in the status bar (or a faint corner in focus mode), and the end is celebrated with confetti and the words written during the sprint.
 - **Find & Replace** — book-wide, with highlighted matches and a jump to each section.
 - **Counts** — words and estimated pages (250 words a page) in the status bar, leaving out the front matter.
 

@@ -245,6 +245,7 @@ struct FindState {
 
 mod focus;
 mod goals;
+mod sprint;
 mod import_export;
 mod preferences;
 
@@ -357,6 +358,11 @@ pub struct App {
     focus: Option<focus::Focus>,
     /// Keeps today's writing-log entry current, when the book keeps a log.
     log: Option<crate::writing_log::Tracker>,
+    sprint: Option<sprint::Sprint>,
+    /// The end-of-sprint notice, until dismissed.
+    sprint_done: Option<sprint::SprintDone>,
+    /// The sprint length last chosen, in minutes.
+    sprint_minutes: u32,
     pending: Option<Pending>,
     allow_close: bool,
     autosave: autosave::Timer,
@@ -479,6 +485,9 @@ impl App {
             fmt_focus: None,
             focus: None,
             log: None,
+            sprint: None,
+            sprint_done: None,
+            sprint_minutes: 25,
             pending: None,
             allow_close: false,
             autosave: autosave::Timer::default(),
@@ -2199,8 +2208,16 @@ impl App {
                 .add(egui::Label::new(count).sense(Sense::click()))
                 .on_hover_text(
                     "Words in your sections. The cover, title page and copyright page aren't counted. \
-                     Click for a length target and a writing log.",
+                     Click for a length target, a writing log and sprints.",
                 );
+            if self.sprint.is_some() {
+                ui.separator();
+            }
+            if let Some(s) = self.sprint_status(ui)
+                && s.clicked()
+            {
+                egui::Popup::toggle_id(ui.ctx(), egui::Popup::default_response_id(&resp));
+            }
             egui::Popup::from_toggle_button_response(&resp)
                 .align(egui::RectAlign::TOP_START)
                 .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
@@ -5292,6 +5309,7 @@ mod launcher_style {
 impl App {
     /// Dialogs and floating windows, drawn over whichever view is showing.
     fn windows(&mut self, ctx: &egui::Context) {
+        self.sprint_done_window(ctx);
         if self.spell_open {
             self.spelling_window(ctx);
         }
@@ -5351,6 +5369,7 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         self.drive_shots(&ctx);
         self.save_settings_if_changed(&ctx);
+        self.tick_sprint(&ctx);
         let mut fmt: Option<FormatCmd> = None;
 
         #[cfg(target_os = "macos")]

@@ -92,6 +92,7 @@ impl App {
             .frame(egui::Frame::NONE.fill(fill).inner_margin(egui::Margin { left: 24, right: 24, top: 0, bottom: 24 }))
             .show(ui, |ui| self.document_ui(ui, &[], fmt, true));
 
+        self.sprint_corner(ui);
         let Some(f) = &self.focus else { return };
         let shown = ctx.input(|i| i.time) - f.since;
         if shown < HINT_SECONDS {
