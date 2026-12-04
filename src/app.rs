@@ -204,7 +204,8 @@ enum Pending {
 }
 
 enum OutlineAction {
-    Filter(status::Filter),
+    Filter(Filter),
+    SetPov(NodeId, Option<NodeId>),
     SetStatus(NodeId, Option<crate::model::Status>),
     Select(NodeId),
     Toggle(NodeId),
@@ -233,6 +234,7 @@ struct Row {
     /// Chapter number, empty for parts and front/back matter.
     label: String,
     status: Option<crate::model::Status>,
+    pov: Option<NodeId>,
     /// Shown only because a section inside it matches the outline filter.
     context: bool,
 }
@@ -252,6 +254,8 @@ mod focus;
 mod goals;
 mod sprint;
 mod status;
+mod outline_filter;
+use outline_filter::Filter;
 mod import_export;
 mod preferences;
 
@@ -369,8 +373,8 @@ pub struct App {
     sprint_done: Option<sprint::SprintDone>,
     /// The sprint length last chosen, in minutes.
     sprint_minutes: u32,
-    /// The outline shows only sections with this status, when set.
-    status_filter: status::Filter,
+    /// Which sections the outline shows.
+    outline_filter: Filter,
     pending: Option<Pending>,
     allow_close: bool,
     autosave: autosave::Timer,
@@ -496,7 +500,7 @@ impl App {
             sprint: None,
             sprint_done: None,
             sprint_minutes: 25,
-            status_filter: None,
+            outline_filter: Filter::All,
             pending: None,
             allow_close: false,
             autosave: autosave::Timer::default(),
@@ -915,7 +919,8 @@ impl App {
             OutlineAction::Outdent(id) => self.structural(|b| b.outdent(id)),
             OutlineAction::SetKind(id, kind) => self.structural(|b| b.set_kind(id, kind)),
             OutlineAction::SetStatus(id, s) => self.structural(|b| b.set_status(id, s)),
-            OutlineAction::Filter(f) => self.status_filter = f,
+            OutlineAction::Filter(f) => self.outline_filter = f,
+            OutlineAction::SetPov(id, p) => self.structural(|b| b.set_pov(id, p)),
             OutlineAction::Rename(id, title) => {
                 if let Some(n) = self.book.find_mut(id).filter(|n| n.title != title) {
                     n.title = title;
@@ -1636,7 +1641,7 @@ impl App {
         }
         if delete {
             self.snapshot();
-            self.book.characters.retain(|c| c.id != id);
+            self.book.remove_character(id);
             self.selected_char = None;
             self.dirty = true;
         }
@@ -1644,7 +1649,7 @@ impl App {
 
     // ---------- outline panel ----------
 
-    /// The outline rows to show. With a status filter, only matching
+    /// The outline rows to show. With a filter, only matching
     /// sections appear, along with the parts and chapters that contain them
     /// (dimmed), expanded whether or not they're collapsed.
     fn visible_rows(&self) -> Vec<Row> {
@@ -1652,26 +1657,27 @@ impl App {
             nodes: &[crate::model::Node],
             depth: usize,
             nums: &HashMap<NodeId, String>,
-            filter: status::Filter,
+            filter: Filter,
             out: &mut Vec<Row>,
         ) -> bool {
             let mut any = false;
             for n in nodes {
                 let at = out.len();
-                let matches = filter.is_none_or(|f| n.status == f);
+                let matches = filter.matches(n);
                 out.push(Row {
                     id: n.id,
                     depth,
                     title: n.title.clone(),
                     synopsis: n.synopsis.clone(),
                     has_children: !n.children.is_empty(),
-                    collapsed: n.collapsed && filter.is_none(),
+                    collapsed: n.collapsed && filter.is_all(),
                     kind: n.kind(),
                     label: nums.get(&n.id).cloned().unwrap_or_default(),
                     status: n.status,
+                    pov: n.pov,
                     context: !matches,
                 });
-                let inner = if n.collapsed && filter.is_none() {
+                let inner = if n.collapsed && filter.is_all() {
                     false
                 } else {
                     walk(&n.children, depth + 1, nums, filter, out)
@@ -1686,7 +1692,7 @@ impl App {
         }
         let nums = self.book.chapter_numbers();
         let mut out = Vec::new();
-        walk(&self.book.roots, 0, &nums, self.status_filter, &mut out);
+        walk(&self.book.roots, 0, &nums, self.outline_filter, &mut out);
         out
     }
 
@@ -1706,7 +1712,7 @@ impl App {
                     acts.push(OutlineAction::AddChild(id));
                 }
             });
-            if let Some(f) = self.status_filter_ui(ui) {
+            if let Some(f) = self.outline_filter_ui(ui) {
                 acts.push(OutlineAction::Filter(f));
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1723,7 +1729,7 @@ impl App {
         let dragged: Option<NodeId> = egui::DragAndDrop::payload::<NodeId>(ui.ctx()).map(|p| *p);
         // Moving sections while some are hidden would be guesswork, so the
         // filtered outline can't be rearranged.
-        let filtered = self.status_filter.is_some();
+        let filtered = !self.outline_filter.is_all();
         let released = ui.input(|i| i.pointer.any_released());
         let rows = self.visible_rows();
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
@@ -1917,7 +1923,13 @@ impl App {
                 }
                 let mut hover = String::new();
                 if let Some(s) = row.status {
-                    hover += &format!("Status: {}\n\n", s.label());
+                    hover += &format!("Status: {}\n", s.label());
+                }
+                if let Some(name) = self.book.pov_name(row.pov) {
+                    hover += &format!("POV: {name}\n");
+                }
+                if !hover.is_empty() {
+                    hover.push('\n');
                 }
                 if !row.synopsis.trim().is_empty() {
                     hover += &format!("{}\n\n", row.synopsis.trim());
@@ -1960,6 +1972,11 @@ impl App {
                     ui.menu_button("Status", |ui| {
                         if let Some(s) = status::status_menu(ui, row.status) {
                             acts.push(OutlineAction::SetStatus(row.id, s));
+                        }
+                    });
+                    ui.menu_button("Point of view", |ui| {
+                        if let Some(p) = outline_filter::pov_menu(ui, &outline_filter::pov_choices(&self.book), row.pov) {
+                            acts.push(OutlineAction::SetPov(row.id, p));
                         }
                     });
                     ui.menu_button("Section type", |ui| {
@@ -2051,6 +2068,7 @@ impl App {
             last_focus,
         };
         let chapter_nums = book.chapter_numbers();
+        let povs = outline_filter::pov_choices(book);
         let mut new_selected = None;
         let serif_bold = FontFamily::Name(editor::SERIF_BOLD.into());
 
@@ -2094,6 +2112,19 @@ impl App {
                             })
                             .response
                             .on_hover_text("Where this section is: Draft, Revised or Done");
+                            let pov_name = node.pov.and_then(|p| povs.iter().find(|(id, _)| *id == p)).map(|(_, n)| n.as_str());
+                            let pov_text = match pov_name {
+                                Some(n) => egui::RichText::new(format!("POV: {n}")).small(),
+                                None => egui::RichText::new("set POV").small(),
+                            };
+                            ui.menu_button(pov_text, |ui| {
+                                if let Some(p) = outline_filter::pov_menu(ui, &povs, node.pov) {
+                                    node.pov = p;
+                                    *dirty = true;
+                                }
+                            })
+                            .response
+                            .on_hover_text("Whose point of view this section is told from");
                         });
                         let font = FontId::new(env.font_size * 1.9, serif_bold.clone());
                         let rename = title_rename_id(id);
