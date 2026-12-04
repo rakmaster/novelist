@@ -16,7 +16,7 @@ below when it changes.
 
 ### Added
 
-- **Focus mode.** Write with only the current section's text on screen, full screen: no outline, rail, toolbars or status bar. Turn it on with the Focus button at the right of the formatting toolbar, View → Focus mode or ⇧⌘F, and leave with ⇧⌘F or Esc. Spelling and grammar underlines, their right-click fixes and ⌘B, ⌘I and ⌘U still work. If the window was already full screen it stays that way when you leave.
+- **Focus mode.** Write with only the current section on screen, full screen: no outline, rail, toolbars or status bar. Its title and synopsis stay at the top as a reminder of what the section is for, and the text scrolls beneath them. Turn it on with the Focus button at the right of the formatting toolbar, View → Focus mode or ⇧⌘F, and leave with ⇧⌘F or Esc. Spelling and grammar underlines, their right-click fixes and ⌘B, ⌘I and ⌘U still work. If the window was already full screen it stays that way when you leave.
 
 ## [0.4.5] - 2026-12-03
 

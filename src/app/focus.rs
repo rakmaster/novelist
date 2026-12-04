@@ -1,5 +1,6 @@
-//! Focus mode: the current section's text alone, full screen, with no
-//! outline, rail, toolbars or status bar. ⇧⌘F (or View → Focus mode) goes in
+//! Focus mode: the current section alone, full screen, with no outline,
+//! rail, toolbars or status bar. Its title and synopsis stay at the top and
+//! the text scrolls beneath them. ⇧⌘F (or View → Focus mode) goes in
 //! and out; Esc also leaves.
 
 use super::*;
@@ -62,8 +63,33 @@ impl App {
         }
         let fmt = self.fmt_focus.zip(fmt);
         let fill = ui.visuals().panel_fill;
+        // The section's title and synopsis stay pinned at the top, a reminder
+        // of what the section is for, while the text scrolls beneath them.
+        let (title, synopsis) = self
+            .selected
+            .and_then(|id| self.book.find(id))
+            .map(|n| (n.title.trim().to_string(), n.synopsis.trim().to_string()))
+            .unwrap_or_default();
+        let column = self.font_size * 39.0;
+        egui::Panel::top("focus_heading")
+            .frame(egui::Frame::NONE.fill(fill).inner_margin(egui::Margin { left: 24, right: 24, top: 40, bottom: 12 }))
+            .show_separator_line(false)
+            .show(ui, |ui| {
+                ui.vertical_centered(|ui| {
+                    ui.set_max_width(column.min(ui.available_width()));
+                    let bold = FontFamily::Name(editor::SERIF_BOLD.into());
+                    let name = if title.is_empty() { "Untitled" } else { title.as_str() };
+                    ui.label(egui::RichText::new(name).font(FontId::new(self.font_size * 1.4, bold)));
+                    if !synopsis.is_empty() {
+                        ui.add_space(4.0);
+                        ui.label(egui::RichText::new(&synopsis).italics().color(ui.visuals().weak_text_color()));
+                    }
+                    ui.add_space(8.0);
+                    ui.separator();
+                });
+            });
         egui::CentralPanel::default()
-            .frame(egui::Frame::NONE.fill(fill).inner_margin(egui::Margin::symmetric(24, 48)))
+            .frame(egui::Frame::NONE.fill(fill).inner_margin(egui::Margin { left: 24, right: 24, top: 0, bottom: 24 }))
             .show(ui, |ui| self.document_ui(ui, &[], fmt, true));
 
         let Some(f) = &self.focus else { return };
