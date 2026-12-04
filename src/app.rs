@@ -208,6 +208,8 @@ enum OutlineAction {
     Filter(Filter),
     SetPov(NodeId, Option<NodeId>),
     Label(NodeId, labels::LabelChange),
+    /// Mark a character or Background entry as in a section, or not.
+    Appearing(NodeId, NodeId, bool),
     /// Select a section and show it in the Edit tab.
     Open(NodeId),
     SetStatus(NodeId, Option<crate::model::Status>),
@@ -263,6 +265,7 @@ mod outline_filter;
 mod labels;
 mod cards;
 mod notes;
+mod bible;
 use outline_filter::Filter;
 mod import_export;
 mod preferences;
@@ -382,6 +385,8 @@ pub struct App {
     /// The sprint length last chosen, in minutes.
     sprint_minutes: u32,
     /// Which sections the outline shows.
+    /// Show the appearances map instead of one character or entry.
+    bible_map: bool,
     outline_filter: Filter,
     card_size: cards::CardSize,
     card_color_by: cards::ColorBy,
@@ -511,6 +516,7 @@ impl App {
             sprint_done: None,
             sprint_minutes: 25,
             outline_filter: Filter::All,
+            bible_map: false,
             card_size: cards::CardSize::default(),
             card_color_by: cards::ColorBy::default(),
             pending: None,
@@ -940,6 +946,7 @@ impl App {
                 self.tab = Tab::Edit;
             }
             OutlineAction::SetPov(id, p) => self.structural(|b| b.set_pov(id, p)),
+            OutlineAction::Appearing(id, who, on) => self.structural(|b| b.set_appearing(id, who, on)),
             OutlineAction::Label(id, change) => self.structural(|b| match change {
                 labels::LabelChange::Add(l) => b.add_label(id, &l),
                 labels::LabelChange::Remove(l) => b.remove_label(id, &l),
@@ -1247,9 +1254,17 @@ impl App {
                 .unwrap_or_else(|| "General".into());
             self.snapshot();
             self.selected_world = Some(self.book.add_world_entry(&cat, "New entry"));
+            self.bible_map = false;
             self.dirty = true;
         }
         ui.separator();
+        if ui
+            .selectable_label(self.bible_map, "\u{25a6}  Appearances map")
+            .on_hover_text("Where each one appears across the book, section by section")
+            .clicked()
+        {
+            self.bible_map = true;
+        }
         let counts: HashMap<NodeId, usize> = self
             .mention_cache
             .as_ref()
@@ -1270,7 +1285,7 @@ impl App {
                         let n = counts.get(&e.id).copied().unwrap_or(0);
                         let name = if e.name.trim().is_empty() { "(unnamed)" } else { e.name.as_str() };
                         if ui
-                            .selectable_label(self.selected_world == Some(e.id), format!("{name}   \u{b7}   {n}"))
+                            .selectable_label(!self.bible_map && self.selected_world == Some(e.id), format!("{name}   \u{b7}   {n}"))
                             .clicked()
                         {
                             clicked = Some(e.id);
@@ -1281,10 +1296,15 @@ impl App {
         });
         if clicked.is_some() {
             self.selected_world = clicked;
+            self.bible_map = false;
         }
     }
 
     fn world_ui(&mut self, ui: &mut egui::Ui, mut fmt: Option<(egui::Id, FormatCmd)>) {
+        if self.bible_map {
+            self.appearances_map(ui, bible::MapOf::Background);
+            return;
+        }
         let valid = self.selected_world.filter(|id| self.book.world.iter().any(|e| e.id == *id));
         let Some(id) = valid.or_else(|| self.book.world.first().map(|e| e.id)) else {
             ui.centered_and_justified(|ui| {
@@ -1303,19 +1323,8 @@ impl App {
             .and_then(|(_, m)| m.get(&id))
             .cloned()
             .unwrap_or_default();
-        let numbers: HashMap<NodeId, String> =
-            self.book.flatten().into_iter().map(|(i, _, n)| (i, n)).collect();
-        let mut groups: Vec<(usize, Match)> = Vec::new();
-        for m in &matches {
-            match groups.last_mut() {
-                Some((c, first)) if first.node == m.node => *c += 1,
-                _ => groups.push((1, m.clone())),
-            }
-        }
-        let titles: Vec<String> = groups
-            .iter()
-            .map(|(_, m)| self.book.find(m.node).map(|n| n.title.clone()).unwrap_or_default())
-            .collect();
+        let apps = bible::appearances(&self.book, &matches, id);
+        let section_labels = bible::section_labels(&self.book);
 
         let mut suggestions: Vec<String> = crate::templates::genre(&self.book.genre)
             .categories
@@ -1328,7 +1337,7 @@ impl App {
             }
         }
 
-        let mut jump: Option<Match> = None;
+        let mut jump: Option<bible::Jump> = None;
         let mut delete = false;
         let mut find_it: Option<String> = None;
         let App { book, dirty, fmt_focus, font_size, .. } = self;
@@ -1366,6 +1375,8 @@ impl App {
                     }
                     changed |= r.changed();
                 }
+                ui.add_space(4.0);
+                changed |= bible::facts_ui(ui, &mut e.facts);
                 let prompt = crate::templates::hint_for(&e.category).unwrap_or("");
                 ui.add_space(4.0);
                 ui.label(egui::RichText::new("Description").weak().small());
@@ -1410,28 +1421,17 @@ impl App {
                     }
                 });
                 ui.separator();
-                ui.heading("Appearances");
-                if matches.is_empty() {
-                    ui.weak("Not mentioned in the manuscript.");
-                } else {
-                    ui.label(format!("{} mention(s) in {} section(s)", matches.len(), groups.len()));
-                }
-                for ((count, first), title) in groups.iter().zip(&titles) {
-                    ui.horizontal(|ui| {
-                        let num = numbers.get(&first.node).cloned().unwrap_or_default();
-                        let t = if title.trim().is_empty() { "(untitled)" } else { title.as_str() };
-                        if ui.link(format!("{num}. {t}")).clicked() {
-                            jump = Some(first.clone());
-                        }
-                        ui.weak(format!("\u{d7}{count}"));
-                    });
-                }
+                jump = bible::appearances_ui(
+                    ui,
+                    &apps,
+                    &section_labels,
+                    "Not in the manuscript yet. Add other names if the text uses them, or mark sections it's in from the row above the text.",
+                );
             });
         });
 
-        if let Some(m) = jump {
-            self.selected = Some(m.node);
-            self.goto_match(&m);
+        if let Some(j) = jump {
+            self.follow(j);
         }
         if let Some(name) = find_it {
             self.find.query.needle = name;
@@ -1444,7 +1444,7 @@ impl App {
         }
         if delete {
             self.snapshot();
-            self.book.world.retain(|e| e.id != id);
+            self.book.remove_world_entry(id);
             self.selected_world = None;
             self.dirty = true;
         }
@@ -1455,9 +1455,17 @@ impl App {
             self.snapshot();
             let id = self.book.add_character("New character");
             self.selected_char = Some(id);
+            self.bible_map = false;
             self.dirty = true;
         }
         ui.separator();
+        if ui
+            .selectable_label(self.bible_map, "\u{25a6}  Appearances map")
+            .on_hover_text("Where each one appears across the book, section by section")
+            .clicked()
+        {
+            self.bible_map = true;
+        }
         let counts: HashMap<NodeId, usize> = self
             .mention_cache
             .as_ref()
@@ -1469,17 +1477,22 @@ impl App {
                 let n = counts.get(&c.id).copied().unwrap_or(0);
                 let name = if c.name.trim().is_empty() { "(unnamed)" } else { c.name.as_str() };
                 let label = format!("{name}   \u{b7}   {n}");
-                if ui.selectable_label(self.selected_char == Some(c.id), label).clicked() {
+                if ui.selectable_label(!self.bible_map && self.selected_char == Some(c.id), label).clicked() {
                     clicked = Some(c.id);
                 }
             }
         });
         if clicked.is_some() {
             self.selected_char = clicked;
+            self.bible_map = false;
         }
     }
 
     fn characters_ui(&mut self, ui: &mut egui::Ui) {
+        if self.bible_map {
+            self.appearances_map(ui, bible::MapOf::Characters);
+            return;
+        }
         let valid = self.selected_char.filter(|id| self.book.characters.iter().any(|c| c.id == *id));
         let Some(id) = valid.or_else(|| self.book.characters.first().map(|c| c.id)) else {
             ui.centered_and_justified(|ui| ui.weak("Add a character, or use File \u{2192} Import\u{2026}"));
@@ -1505,21 +1518,10 @@ impl App {
             .and_then(|(_, m)| m.get(&id))
             .cloned()
             .unwrap_or_default();
-        let numbers: HashMap<NodeId, String> =
-            self.book.flatten().into_iter().map(|(i, _, n)| (i, n)).collect();
-        let mut groups: Vec<(usize, Match)> = Vec::new();
-        for m in &matches {
-            match groups.last_mut() {
-                Some((c, first)) if first.node == m.node => *c += 1,
-                _ => groups.push((1, m.clone())),
-            }
-        }
-        let titles: Vec<String> = groups
-            .iter()
-            .map(|(_, m)| self.book.find(m.node).map(|n| n.title.clone()).unwrap_or_default())
-            .collect();
+        let apps = bible::appearances(&self.book, &matches, id);
+        let section_labels = bible::section_labels(&self.book);
 
-        let mut jump: Option<Match> = None;
+        let mut jump: Option<bible::Jump> = None;
         let mut delete = false;
         let mut find_it: Option<String> = None;
         let App { book, dirty, .. } = self;
@@ -1574,6 +1576,9 @@ impl App {
                 changed |= ui
                     .add(egui::TextEdit::singleline(&mut c.role).desired_width(f32::INFINITY))
                     .changed();
+                ui.add_space(4.0);
+                changed |= bible::facts_ui(ui, &mut c.facts);
+                ui.add_space(4.0);
                 ui.label(egui::RichText::new("Voice direction (audio export, e.g. gravelly, low, slow)").weak().small());
                 changed |= ui
                     .add(egui::TextEdit::singleline(&mut c.voice_direction).desired_width(f32::INFINITY))
@@ -1610,28 +1615,12 @@ impl App {
                     }
                 });
                 ui.separator();
-                ui.heading("Appearances");
-                if matches.is_empty() {
-                    ui.weak("Not mentioned yet. Add nicknames under Aliases if the text uses them.");
-                } else {
-                    ui.label(format!(
-                        "{} mention{} in {} section{}",
-                        matches.len(),
-                        if matches.len() == 1 { "" } else { "s" },
-                        groups.len(),
-                        if groups.len() == 1 { "" } else { "s" },
-                    ));
-                }
-                for ((count, first), title) in groups.iter().zip(&titles) {
-                    ui.horizontal(|ui| {
-                        let num = numbers.get(&first.node).cloned().unwrap_or_default();
-                        let t = if title.trim().is_empty() { "(untitled)" } else { title.as_str() };
-                        if ui.link(format!("{num}. {t}")).clicked() {
-                            jump = Some(first.clone());
-                        }
-                        ui.weak(format!("\u{d7}{count}"));
-                    });
-                }
+                jump = bible::appearances_ui(
+                    ui,
+                    &apps,
+                    &section_labels,
+                    "Not mentioned yet. Add nicknames under Aliases if the text uses them, or mark sections they're in from the row above the text.",
+                );
             });
         });
 
@@ -1649,9 +1638,8 @@ impl App {
             }
             self.dirty = true;
         }
-        if let Some(m) = jump {
-            self.selected = Some(m.node);
-            self.goto_match(&m);
+        if let Some(j) = jump {
+            self.follow(j);
         }
         if let Some(name) = find_it {
             self.find.query.needle = name;
@@ -1998,6 +1986,13 @@ impl App {
                             acts.push(OutlineAction::Label(row.id, c));
                         }
                     });
+                    ui.menu_button("Who\u{2019}s here", |ui| {
+                        let (people, places) = bible::cast(&self.book);
+                        let current = self.book.find(row.id).map(|n| n.appearing.clone()).unwrap_or_default();
+                        if let Some((who, on)) = bible::appearing_menu(ui, &people, &places, &current) {
+                            acts.push(OutlineAction::Appearing(row.id, who, on));
+                        }
+                    });
                     ui.menu_button("Section type", |ui| {
                         for (label, kind) in [
                             ("Chapter", NodeKind::Chapter),
@@ -2089,6 +2084,7 @@ impl App {
         let chapter_nums = book.chapter_numbers();
         let povs = outline_filter::pov_choices(book);
         let all_labels = book.labels();
+        let (people, places) = bible::cast(book);
         let mut new_selected = None;
         let serif_bold = FontFamily::Name(editor::SERIF_BOLD.into());
 
@@ -2158,6 +2154,22 @@ impl App {
                             })
                             .response
                             .on_hover_text("Words of your own for this section, to filter the outline by");
+                            let here_text = match bible::appearing_summary(&people, &places, &node.appearing) {
+                                Some(s) => egui::RichText::new(s).small(),
+                                None => egui::RichText::new("who\u{2019}s here").small(),
+                            };
+                            ui.menu_button(here_text, |ui| {
+                                if let Some((who, on)) = bible::appearing_menu(ui, &people, &places, &node.appearing) {
+                                    if on {
+                                        node.appearing.push(who);
+                                    } else {
+                                        node.appearing.retain(|a| *a != who);
+                                    }
+                                    *dirty = true;
+                                }
+                            })
+                            .response
+                            .on_hover_text("Characters and places in this section, even where the text doesn\u{2019}t name them");
                         });
                         let font = FontId::new(env.font_size * 1.9, serif_bold.clone());
                         let rename = title_rename_id(id);
