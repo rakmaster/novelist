@@ -12,6 +12,16 @@ below when it changes.
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-04
+
+### Added
+
+- **Writing log.** Click the word count in the status bar and tick "Keep a writing log for this book". Wordmill then notes the words you add and remove each day, so a day of revising counts as work too. The log lists only the days you wrote or revised, newest first. It's off until you turn it on, it stays in that panel, and there are no streaks, gaps or reminders. Turning it off stops logging and keeps the days already logged.
+
+### Changed
+
+- **Book format version 4.** The log is saved in the book. A book saved by this version and opened in an older Wordmill opens without its file path, so Save there asks for a new file instead of dropping the log.
+
 ## [0.5.2] - 2026-12-04
 
 ### Added
@@ -207,7 +217,8 @@ The original app, as Novelist. Not tagged.
 - Book-wide find and replace.
 - Markdown and plain-text import and export.
 
-[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.5.2...HEAD
+[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.5.3...HEAD
+[0.5.3]: https://github.com/rakmaster/wordmill/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/rakmaster/wordmill/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/rakmaster/wordmill/compare/v0.4.5...v0.5.1
 [0.4.5]: https://github.com/rakmaster/wordmill/compare/v0.4.4...v0.4.5

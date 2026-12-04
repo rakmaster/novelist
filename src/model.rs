@@ -487,8 +487,8 @@ pub enum DropPos {
 /// The `.novel` format this build writes. Bump it whenever a release adds
 /// data an older Wordmill would drop on save.
 /// 1: everything before audio text. 2: audio rules, rewrites, section speech.
-/// 3: the book-length target.
-pub const FORMAT_VERSION: u32 = 3;
+/// 3: the book-length target. 4: the writing log.
+pub const FORMAT_VERSION: u32 = 4;
 
 /// Optional writing goals for a book. Each is off until the author sets it,
 /// and they only ever describe what has been written, never what hasn't.
@@ -497,6 +497,22 @@ pub struct Goals {
     /// How long the author means the book to be, in words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_words: Option<u32>,
+    /// Whether the author keeps a writing log for this book.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub log_on: bool,
+    /// Words added and removed per day, oldest first. Days with no changes
+    /// have no entry.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub log: Vec<LogDay>,
+}
+
+/// One day in the writing log.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LogDay {
+    /// The local date, as YYYY-MM-DD.
+    pub date: String,
+    pub added: u32,
+    pub removed: u32,
 }
 
 impl Goals {
@@ -1285,6 +1301,7 @@ mod tests {
         b.goals.target_words = Some(90_000);
         let (back, _) = parse_book(&serde_json::to_string(&b).unwrap()).unwrap();
         assert_eq!(back.goals.target_words, Some(90_000));
+        assert!(!serde_json::to_string(&back).unwrap().contains("log"));
     }
 
     #[test]
