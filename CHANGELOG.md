@@ -12,6 +12,17 @@ below when it changes.
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-04
+
+### Added
+
+- **Section status.** Mark a section Draft, Revised or Done, either from Status in its right-click menu in the outline or with the control beside "change type" above its text. Each status shows as a small coloured dot at the right of the section's row (amber, blue or green), and hovering the row names it. Status is optional, and sections start with none.
+- **Outline filter.** **Show:** at the top of the outline narrows it to sections with one status, or with none, and lists how many there are of each. The parts and chapters that contain them stay visible, dimmed, so you can see where they are. Sections can't be dragged while the outline is filtered; choose **Show: All** to rearrange.
+
+### Changed
+
+- **Book format version 6.** Status is saved in the book. A book saved by this version and opened in an older Wordmill opens without its file path, so Save there asks for a new file instead of dropping the statuses.
+
 ## [0.5.6] - 2026-12-04
 
 The last 0.5 release: fixes and tidying, no new features.
@@ -249,7 +260,8 @@ The original app, as Novelist. Not tagged.
 - Book-wide find and replace.
 - Markdown and plain-text import and export.
 
-[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.5.6...HEAD
+[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/rakmaster/wordmill/compare/v0.5.6...v0.6.1
 [0.5.6]: https://github.com/rakmaster/wordmill/compare/v0.5.5...v0.5.6
 [0.5.5]: https://github.com/rakmaster/wordmill/compare/v0.5.4...v0.5.5
 [0.5.4]: https://github.com/rakmaster/wordmill/compare/v0.5.3...v0.5.4

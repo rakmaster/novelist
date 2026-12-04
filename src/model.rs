@@ -68,6 +68,30 @@ pub struct Node {
     /// Spoken title and lead-in/lead-out for this section's audio.
     #[serde(default, skip_serializing_if = "SectionSpeech::is_empty")]
     pub audio_section: SectionSpeech,
+    /// Where the writer is with this section, if they track it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<Status>,
+}
+
+/// How far along a section is. Optional: most sections may have none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Status {
+    Draft,
+    Revised,
+    Done,
+}
+
+impl Status {
+    pub const ALL: [Status; 3] = [Status::Draft, Status::Revised, Status::Done];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Status::Draft => "Draft",
+            Status::Revised => "Revised",
+            Status::Done => "Done",
+        }
+    }
 }
 
 /// How one paragraph should be performed in the audiobook, when it differs
@@ -488,7 +512,8 @@ pub enum DropPos {
 /// data an older Wordmill would drop on save.
 /// 1: everything before audio text. 2: audio rules, rewrites, section speech.
 /// 3: the book-length target. 4: the writing log. 5: the target date.
-pub const FORMAT_VERSION: u32 = 5;
+/// 6: section status.
+pub const FORMAT_VERSION: u32 = 6;
 
 /// Optional writing goals for a book. Each is off until the author sets it,
 /// and they only ever describe what has been written, never what hasn't.
@@ -782,7 +807,32 @@ impl Book {
             audio_edits: Vec::new(),
             audio_section: SectionSpeech::default(),
             audio: None,
+            status: None,
         }
+    }
+
+    /// Returns true if the status changed.
+    pub fn set_status(&mut self, id: NodeId, status: Option<Status>) -> bool {
+        match self.find_mut(id) {
+            Some(n) if n.status != status => {
+                n.status = status;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// How many sections have each status, and how many have none.
+    pub fn status_counts(&self) -> HashMap<Option<Status>, usize> {
+        fn walk(nodes: &[Node], out: &mut HashMap<Option<Status>, usize>) {
+            for n in nodes {
+                *out.entry(n.status).or_default() += 1;
+                walk(&n.children, out);
+            }
+        }
+        let mut out = HashMap::new();
+        walk(&self.roots, &mut out);
+        out
     }
 
     /// Returns true if the kind changed.
@@ -1378,6 +1428,24 @@ mod tests {
         )
         .unwrap();
         assert_eq!(b.goals.pace(0, chrono::NaiveDate::from_ymd_opt(2026, 12, 4).unwrap()), None);
+    }
+
+    #[test]
+    fn section_status_is_saved_only_when_set() {
+        let mut b = Book::default();
+        let a = b.add_child(None, "One").unwrap();
+        let c = b.add_child(None, "Two").unwrap();
+        assert!(!serde_json::to_string(&b).unwrap().contains("status"));
+        assert!(b.set_status(a, Some(Status::Revised)));
+        assert!(!b.set_status(a, Some(Status::Revised)));
+        let json = serde_json::to_string(&b).unwrap();
+        assert!(json.contains(r#""status":"revised""#));
+        let (back, _) = parse_book(&json).unwrap();
+        assert_eq!(back.find(a).unwrap().status, Some(Status::Revised));
+        assert_eq!(back.find(c).unwrap().status, None);
+        let counts = back.status_counts();
+        assert_eq!(counts.get(&Some(Status::Revised)), Some(&1));
+        assert_eq!(counts.get(&Some(Status::Done)), None);
     }
 
     #[test]

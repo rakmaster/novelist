@@ -204,6 +204,8 @@ enum Pending {
 }
 
 enum OutlineAction {
+    Filter(status::Filter),
+    SetStatus(NodeId, Option<crate::model::Status>),
     Select(NodeId),
     Toggle(NodeId),
     AddRoot,
@@ -230,6 +232,9 @@ struct Row {
     kind: NodeKind,
     /// Chapter number, empty for parts and front/back matter.
     label: String,
+    status: Option<crate::model::Status>,
+    /// Shown only because a section inside it matches the outline filter.
+    context: bool,
 }
 
 #[derive(Default)]
@@ -246,6 +251,7 @@ struct FindState {
 mod focus;
 mod goals;
 mod sprint;
+mod status;
 mod import_export;
 mod preferences;
 
@@ -363,6 +369,8 @@ pub struct App {
     sprint_done: Option<sprint::SprintDone>,
     /// The sprint length last chosen, in minutes.
     sprint_minutes: u32,
+    /// The outline shows only sections with this status, when set.
+    status_filter: status::Filter,
     pending: Option<Pending>,
     allow_close: bool,
     autosave: autosave::Timer,
@@ -488,6 +496,7 @@ impl App {
             sprint: None,
             sprint_done: None,
             sprint_minutes: 25,
+            status_filter: None,
             pending: None,
             allow_close: false,
             autosave: autosave::Timer::default(),
@@ -905,6 +914,8 @@ impl App {
             OutlineAction::Indent(id) => self.structural(|b| b.indent(id)),
             OutlineAction::Outdent(id) => self.structural(|b| b.outdent(id)),
             OutlineAction::SetKind(id, kind) => self.structural(|b| b.set_kind(id, kind)),
+            OutlineAction::SetStatus(id, s) => self.structural(|b| b.set_status(id, s)),
+            OutlineAction::Filter(f) => self.status_filter = f,
             OutlineAction::Rename(id, title) => {
                 if let Some(n) = self.book.find_mut(id).filter(|n| n.title != title) {
                     n.title = title;
@@ -1633,38 +1644,49 @@ impl App {
 
     // ---------- outline panel ----------
 
+    /// The outline rows to show. With a status filter, only matching
+    /// sections appear, along with the parts and chapters that contain them
+    /// (dimmed), expanded whether or not they're collapsed.
     fn visible_rows(&self) -> Vec<Row> {
         fn walk(
             nodes: &[crate::model::Node],
             depth: usize,
-            prefix: &str,
             nums: &HashMap<NodeId, String>,
+            filter: status::Filter,
             out: &mut Vec<Row>,
-        ) {
-            for (i, n) in nodes.iter().enumerate() {
-                let number = if prefix.is_empty() {
-                    format!("{}", i + 1)
-                } else {
-                    format!("{prefix}.{}", i + 1)
-                };
+        ) -> bool {
+            let mut any = false;
+            for n in nodes {
+                let at = out.len();
+                let matches = filter.is_none_or(|f| n.status == f);
                 out.push(Row {
                     id: n.id,
                     depth,
                     title: n.title.clone(),
                     synopsis: n.synopsis.clone(),
                     has_children: !n.children.is_empty(),
-                    collapsed: n.collapsed,
+                    collapsed: n.collapsed && filter.is_none(),
                     kind: n.kind(),
                     label: nums.get(&n.id).cloned().unwrap_or_default(),
+                    status: n.status,
+                    context: !matches,
                 });
-                if !n.collapsed {
-                    walk(&n.children, depth + 1, &number, nums, out);
+                let inner = if n.collapsed && filter.is_none() {
+                    false
+                } else {
+                    walk(&n.children, depth + 1, nums, filter, out)
+                };
+                if matches || inner {
+                    any = true;
+                } else {
+                    out.truncate(at);
                 }
             }
+            any
         }
         let nums = self.book.chapter_numbers();
         let mut out = Vec::new();
-        walk(&self.book.roots, 0, "", &nums, &mut out);
+        walk(&self.book.roots, 0, &nums, self.status_filter, &mut out);
         out
     }
 
@@ -1684,6 +1706,9 @@ impl App {
                     acts.push(OutlineAction::AddChild(id));
                 }
             });
+            if let Some(f) = self.status_filter_ui(ui) {
+                acts.push(OutlineAction::Filter(f));
+            }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.add_enabled_ui(sel.is_some(), |ui| {
                     let id = sel.unwrap_or(0);
@@ -1696,6 +1721,9 @@ impl App {
         ui.separator();
 
         let dragged: Option<NodeId> = egui::DragAndDrop::payload::<NodeId>(ui.ctx()).map(|p| *p);
+        // Moving sections while some are hidden would be guesswork, so the
+        // filtered outline can't be rearranged.
+        let filtered = self.status_filter.is_some();
         let released = ui.input(|i| i.pointer.any_released());
         let rows = self.visible_rows();
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
@@ -1735,7 +1763,7 @@ impl App {
             for row in &rows {
                 let (rect, resp) = ui.allocate_exact_size(
                     vec2(ui.available_width(), 26.0),
-                    Sense::click_and_drag(),
+                    if filtered { Sense::click() } else { Sense::click_and_drag() },
                 );
                 let is_sel = sel == Some(row.id);
                 let visuals = ui.visuals();
@@ -1756,7 +1784,7 @@ impl App {
                 }
                 // Grip on the right edge of the hovered row: the usual sign
                 // that a row can be picked up and moved.
-                if resp.hovered() && dragged.is_none() {
+                if resp.hovered() && dragged.is_none() && !filtered {
                     let grip = egui::Rect::from_center_size(egui::pos2(rect.right() - 12.0, rect.center().y), vec2(14.0, 20.0));
                     let over = ui.ctx().pointer_hover_pos().is_some_and(|p| grip.contains(p));
                     let c = if over { visuals.text_color() } else { visuals.weak_text_color() };
@@ -1767,7 +1795,7 @@ impl App {
                     }
                     ui.ctx().set_cursor_icon(if over { egui::CursorIcon::Grab } else { egui::CursorIcon::Default });
                 }
-                let text_color = if moving {
+                let text_color = if moving || row.context {
                     visuals.weak_text_color()
                 } else if is_sel {
                     visuals.selection.stroke.color
@@ -1803,7 +1831,7 @@ impl App {
                 // One sans-serif font throughout; parts stand out by colour
                 // and a little extra size rather than a different typeface.
                 let (title_font, title_color) = if row.kind == NodeKind::Part {
-                    (FontId::proportional(15.0), if is_sel { text_color } else { visuals.strong_text_color() })
+                    (FontId::proportional(15.0), if is_sel || row.context { text_color } else { visuals.strong_text_color() })
                 } else {
                     (FontId::proportional(14.5), text_color)
                 };
@@ -1829,6 +1857,11 @@ impl App {
                         title_font,
                         title_color,
                     );
+                }
+                // The status dot sits at the right, clear of the drag grip.
+                if let Some(s) = row.status {
+                    let x = rect.right() - if resp.hovered() && !filtered { 28.0 } else { 12.0 };
+                    status::paint_dot(ui.painter(), egui::pos2(x, rect.center().y), s);
                 }
                 if resp.double_clicked() && !resp.interact_pointer_pos().is_some_and(|pos| arrow.contains(pos)) {
                     editor::start_rename(ui.ctx(), rename, &row.title);
@@ -1882,11 +1915,15 @@ impl App {
                         }
                     }
                 }
-                if row.synopsis.trim().is_empty() {
-                    resp.clone().on_hover_text("Double-click to rename");
-                } else {
-                    resp.clone().on_hover_text(format!("{}\n\nDouble-click to rename", row.synopsis.trim()));
+                let mut hover = String::new();
+                if let Some(s) = row.status {
+                    hover += &format!("Status: {}\n\n", s.label());
                 }
+                if !row.synopsis.trim().is_empty() {
+                    hover += &format!("{}\n\n", row.synopsis.trim());
+                }
+                hover += "Double-click to rename";
+                resp.clone().on_hover_text(hover);
                 resp.context_menu(|ui| {
                     if ui.button("Rename").clicked() {
                         acts.push(OutlineAction::Select(row.id));
@@ -1920,6 +1957,11 @@ impl App {
                         ui.close();
                     }
                     ui.separator();
+                    ui.menu_button("Status", |ui| {
+                        if let Some(s) = status::status_menu(ui, row.status) {
+                            acts.push(OutlineAction::SetStatus(row.id, s));
+                        }
+                    });
                     ui.menu_button("Section type", |ui| {
                         for (label, kind) in [
                             ("Chapter", NodeKind::Chapter),
@@ -2040,6 +2082,18 @@ impl App {
                                     }
                                 }
                             });
+                            let status_text = match node.status {
+                                Some(s) => egui::RichText::new(s.label()).small().color(status::color(s)),
+                                None => egui::RichText::new("set status").small(),
+                            };
+                            ui.menu_button(status_text, |ui| {
+                                if let Some(s) = status::status_menu(ui, node.status) {
+                                    node.status = s;
+                                    *dirty = true;
+                                }
+                            })
+                            .response
+                            .on_hover_text("Where this section is: Draft, Revised or Done");
                         });
                         let font = FontId::new(env.font_size * 1.9, serif_bold.clone());
                         let rename = title_rename_id(id);
