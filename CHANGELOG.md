@@ -12,6 +12,21 @@ below when it changes.
 
 ## [Unreleased]
 
+## [0.5.6] - 2026-12-04
+
+The last 0.5 release: fixes and tidying, no new features.
+
+### Fixed
+
+- Opening another book during a writing sprint no longer counts that book's text as written in the sprint. The sprint simply ends.
+- Restoring a version from History during a sprint no longer counts the whole restore as writing. Words written before the restore are kept.
+- In focus mode, Esc on the end-of-sprint celebration now only dismisses it, instead of also leaving focus mode.
+- The pace estimate includes the year when the target date isn't this year ("by Mar 31, 2027").
+
+### Changed
+
+- Tests now cover opening books saved by each 0.5 release, restoring a version mid-sprint, and how dates are written in the goals panel. A new speed check confirms that comparing a 120,000-word book for the log and sprints takes about a quarter of a millisecond.
+
 ## [0.5.5] - 2026-12-04
 
 ### Added
@@ -234,7 +249,8 @@ The original app, as Novelist. Not tagged.
 - Book-wide find and replace.
 - Markdown and plain-text import and export.
 
-[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.5.5...HEAD
+[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.5.6...HEAD
+[0.5.6]: https://github.com/rakmaster/wordmill/compare/v0.5.5...v0.5.6
 [0.5.5]: https://github.com/rakmaster/wordmill/compare/v0.5.4...v0.5.5
 [0.5.4]: https://github.com/rakmaster/wordmill/compare/v0.5.3...v0.5.4
 [0.5.3]: https://github.com/rakmaster/wordmill/compare/v0.5.2...v0.5.3

@@ -12,6 +12,8 @@ pub(super) struct Sprint {
     minutes: u32,
     started: SystemTime,
     base: Baseline,
+    /// Words counted before the baseline was last moved.
+    carried: (u32, u32),
 }
 
 pub(super) struct SprintDone {
@@ -100,6 +102,19 @@ impl Sprint {
     fn remaining(&self) -> Duration {
         self.ends().duration_since(SystemTime::now()).unwrap_or_default()
     }
+
+    /// Words added and removed since the sprint started.
+    fn changes(&self, book: &crate::model::Book) -> (u32, u32) {
+        let (a, r) = self.base.changes(book);
+        (self.carried.0 + a, self.carried.1 + r)
+    }
+
+    /// The book is being replaced wholesale (a version restored): keep what
+    /// was written up to now, and count from the new book onward.
+    pub(super) fn rebase(&mut self, before: &crate::model::Book, after: &crate::model::Book) {
+        self.carried = self.changes(before);
+        self.base = Baseline::new(after);
+    }
 }
 
 /// "18 min left", or "under a minute left".
@@ -126,12 +141,13 @@ impl App {
             minutes: self.sprint_minutes,
             started: SystemTime::now(),
             base: Baseline::new(&self.book),
+            carried: (0, 0),
         });
     }
 
     fn end_sprint(&mut self, early: bool) {
         let Some(s) = self.sprint.take() else { return };
-        let (added, removed) = s.base.changes(&self.book);
+        let (added, removed) = s.changes(&self.book);
         let minutes = if early {
             let secs = SystemTime::now().duration_since(s.started).unwrap_or_default().as_secs();
             ((secs + 30) / 60) as u32
@@ -189,7 +205,7 @@ impl App {
     pub(super) fn sprint_ui(&mut self, ui: &mut egui::Ui) {
         ui.label(egui::RichText::new("Writing sprint").strong());
         if let Some(s) = &self.sprint {
-            let (added, removed) = s.base.changes(&self.book);
+            let (added, removed) = s.changes(&self.book);
             ui.label(format!("A {}-minute sprint \u{b7} {}", s.minutes, left(s.remaining())));
             ui.weak(format!("So far: {}", words_line(added, removed).to_lowercase()));
             if ui.button("End sprint").clicked() {
@@ -294,6 +310,24 @@ mod tests {
         assert_eq!(left(Duration::from_secs(18 * 60 + 1)), "19 min left");
         assert_eq!(left(Duration::from_secs(61)), "2 min left");
         assert_eq!(left(Duration::from_secs(59)), "under a minute left");
+    }
+
+    #[test]
+    fn restoring_a_version_mid_sprint_keeps_the_words_and_skips_the_restore() {
+        use crate::model::Book;
+        let mut book = Book::default();
+        let id = book.add_child(None, "One").unwrap();
+        book.find_mut(id).unwrap().body = "one two".into();
+        let mut s = Sprint { minutes: 25, started: SystemTime::now(), base: Baseline::new(&book), carried: (0, 0) };
+        book.find_mut(id).unwrap().body = "one two three four".into();
+        assert_eq!(s.changes(&book), (2, 0));
+        let mut restored = Book::default();
+        let other = restored.add_child(None, "Old").unwrap();
+        restored.find_mut(other).unwrap().body = "a whole other book".into();
+        s.rebase(&book, &restored);
+        assert_eq!(s.changes(&restored), (2, 0));
+        restored.find_mut(other).unwrap().body = "a whole other book again".into();
+        assert_eq!(s.changes(&restored), (3, 0));
     }
 
     #[test]

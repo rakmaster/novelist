@@ -55,8 +55,9 @@ impl App {
 
     pub(super) fn focus_ui(&mut self, ui: &mut egui::Ui, fmt: Option<FormatCmd>) {
         let ctx = ui.ctx().clone();
-        // Esc leaves, unless it's closing a menu or ending a rename first.
-        let esc = ctx.input(|i| i.key_pressed(Key::Escape));
+        // Esc leaves, unless it's closing a menu, ending a rename or
+        // dismissing the end-of-sprint celebration first.
+        let esc = ctx.input(|i| i.key_pressed(Key::Escape)) && self.sprint_done.is_none();
         if esc && !egui::Popup::is_any_open(&ctx) || !self.can_focus() {
             self.toggle_focus(&ctx);
             return;

@@ -1346,6 +1346,41 @@ mod tests {
     }
 
     #[test]
+    fn reads_books_saved_by_each_0_5_release() {
+        // 0.4.x: format 2, no goals.
+        let (b, newer) = parse_book(r#"{"format_version":2,"title":"A","roots":[],"next_id":1}"#).unwrap();
+        assert!(!newer);
+        assert_eq!(b.goals, Goals::default());
+        // 0.5.2: format 3, a length target.
+        let (b, newer) =
+            parse_book(r#"{"format_version":3,"title":"A","roots":[],"next_id":1,"goals":{"target_words":80000}}"#).unwrap();
+        assert!(!newer);
+        assert_eq!(b.goals.target_words, Some(80_000));
+        // 0.5.3: format 4, the writing log.
+        let (b, _) = parse_book(
+            r#"{"format_version":4,"title":"A","roots":[],"next_id":1,
+                "goals":{"log_on":true,"log":[{"date":"2026-12-04","added":652,"removed":31}]}}"#,
+        )
+        .unwrap();
+        assert!(b.goals.log_on);
+        assert_eq!(b.goals.log, vec![LogDay { date: "2026-12-04".into(), added: 652, removed: 31 }]);
+        // 0.5.4 and 0.5.5: format 5, the target date.
+        let (b, newer) = parse_book(
+            r#"{"format_version":5,"title":"A","roots":[],"next_id":1,
+                "goals":{"target_words":80000,"deadline":"2027-03-31"}}"#,
+        )
+        .unwrap();
+        assert!(!newer);
+        assert_eq!(b.goals.deadline_date(), chrono::NaiveDate::from_ymd_opt(2027, 3, 31));
+        // A date that doesn't parse is ignored rather than refusing the book.
+        let (b, _) = parse_book(
+            r#"{"format_version":5,"title":"A","roots":[],"next_id":1,"goals":{"target_words":1,"deadline":"soon"}}"#,
+        )
+        .unwrap();
+        assert_eq!(b.goals.pace(0, chrono::NaiveDate::from_ymd_opt(2026, 12, 4).unwrap()), None);
+    }
+
+    #[test]
     fn pace_estimate() {
         let day = |m, d| chrono::NaiveDate::from_ymd_opt(2026, m, d).unwrap();
         let mut g = Goals { target_words: Some(80_000), ..Goals::default() };
