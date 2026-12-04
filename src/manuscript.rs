@@ -113,6 +113,8 @@ fn nested(nodes: &[Node], out: &mut Vec<Block>) {
 pub fn blocks(body: &str) -> Vec<Block> {
     let mut out = Vec::new();
     let mut fresh = true;
+    // Inline notes never print.
+    let body = format::strip_notes(body);
     for line in body.lines() {
         let t = line.trim();
         if t.is_empty() {

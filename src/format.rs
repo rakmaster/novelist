@@ -1,6 +1,7 @@
 //! Lightweight Markdown-style inline formatting stored directly in chapter text:
 //! `**bold**`, `*italic*`, `__underline__`, `#`/`##`/`###` heading lines,
-//! and `-`/`1.` list lines.
+//! `-`/`1.` list lines, and `[[inline notes]]` that are the writer's own and
+//! never print, export or count as words.
 
 use std::ops::Range;
 
@@ -14,6 +15,8 @@ pub struct Style {
     pub list: bool,
     /// True for the formatting characters themselves (shown dimmed).
     pub marker: bool,
+    /// Inside an inline note, `[[...]]`, brackets included.
+    pub note: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,6 +63,26 @@ pub fn spans(text: &str) -> Vec<(Range<usize>, Style)> {
         let mut seg_start = i;
         while i < bytes.len() {
             let rest = &bytes[i..];
+            if rest.starts_with(NOTE_OPEN.as_bytes()) {
+                // A note runs to its `]]`, or to the end of the line while
+                // it's still being typed. Formatting inside it is left alone.
+                push(line_start + seg_start..line_start + i, cur);
+                let body = i + NOTE_OPEN.len();
+                let close = line[body..].find(NOTE_CLOSE).map(|p| body + p);
+                let end = close.unwrap_or(line.trim_end_matches(['\n', '\r']).len().max(body));
+                let note = Style { note: true, ..base };
+                push(line_start + i..line_start + body, Style { marker: true, ..note });
+                push(line_start + body..line_start + end, note);
+                i = match close {
+                    Some(c) => {
+                        push(line_start + c..line_start + c + NOTE_CLOSE.len(), Style { marker: true, ..note });
+                        c + NOTE_CLOSE.len()
+                    }
+                    None => end,
+                };
+                seg_start = i;
+                continue;
+            }
             let (len, toggle): (usize, fn(&mut Style)) = if rest.starts_with(b"**") {
                 (2, |s| s.bold = !s.bold)
             } else if rest.starts_with(b"__") {
@@ -82,6 +105,83 @@ pub fn spans(text: &str) -> Vec<(Range<usize>, Style)> {
         line_start += line.len();
     }
     out
+}
+
+pub const NOTE_OPEN: &str = "[[";
+pub const NOTE_CLOSE: &str = "]]";
+
+/// Byte ranges of the inline notes in `text`, brackets included. A note
+/// stays on its line: an unclosed `[[` runs to the end of the line.
+pub fn notes(text: &str) -> Vec<Range<usize>> {
+    let mut out = Vec::new();
+    let mut line_start = 0;
+    for line in text.split_inclusive('\n') {
+        let content = line.trim_end_matches(['\n', '\r']);
+        let mut from = 0;
+        while let Some(p) = content[from..].find(NOTE_OPEN) {
+            let a = from + p;
+            let body = a + NOTE_OPEN.len();
+            let b = content[body..].find(NOTE_CLOSE).map_or(content.len(), |q| body + q + NOTE_CLOSE.len());
+            out.push(line_start + a..line_start + b);
+            from = b;
+        }
+        line_start += line.len();
+    }
+    out
+}
+
+/// What a note says, without its brackets or surrounding spaces.
+pub fn note_text(text: &str, range: Range<usize>) -> &str {
+    let t = &text[range];
+    let t = t.strip_prefix(NOTE_OPEN).unwrap_or(t);
+    t.strip_suffix(NOTE_CLOSE).unwrap_or(t).trim()
+}
+
+/// True if any of `notes` overlaps `range`.
+pub fn in_note(notes: &[Range<usize>], range: &Range<usize>) -> bool {
+    notes.iter().any(|n| n.start < range.end && range.start < n.end)
+}
+
+/// `text` as readers see it: notes removed along with a space beside them,
+/// and lines that held nothing but notes dropped altogether.
+pub fn strip_notes(text: &str) -> std::borrow::Cow<'_, str> {
+    if !text.contains(NOTE_OPEN) {
+        return text.into();
+    }
+    let mut out = String::with_capacity(text.len());
+    for line in text.split_inclusive('\n') {
+        let (content, ending) = line.split_at(line.trim_end_matches(['\n', '\r']).len());
+        let ranges = notes(content);
+        if ranges.is_empty() {
+            out.push_str(line);
+            continue;
+        }
+        let mut kept = String::with_capacity(content.len());
+        let mut at = 0;
+        for r in ranges {
+            kept.push_str(&content[at..r.start]);
+            at = r.end;
+            // "said [[x]] hi" -> "said hi"; "[[x]] He" -> "He".
+            if kept.ends_with(' ') || kept.trim().is_empty() {
+                while content[at..].starts_with(' ') {
+                    at += 1;
+                }
+            }
+            // "said [[x]]." -> "said."
+            if content[at..].starts_with(['.', ',', ';', ':', '!', '?', ')', '\u{201D}']) {
+                kept.truncate(kept.trim_end_matches(' ').len());
+            }
+        }
+        kept.push_str(&content[at..]);
+        let kept = kept.trim_end();
+        // Nothing left but markers: a note-only line, heading or list item.
+        if kept.trim_matches(|c: char| c == ' ' || c == '#' || c == '-' || c == '*').is_empty() {
+            continue;
+        }
+        out.push_str(kept);
+        out.push_str(ending);
+    }
+    out.into()
 }
 
 fn heading_level(line: &str) -> u8 {
@@ -213,6 +313,35 @@ pub fn toggle_inline(text: &mut String, sel: Range<usize>, marker: &str) -> Rang
         text.insert_str(a, marker);
         sel.start + mlen..sel.end + mlen
     }
+}
+
+/// Wrap the char range `sel` in a note, or unwrap the note the cursor is in.
+/// With nothing selected, insert an empty note with the cursor inside.
+/// Returns the new char selection.
+pub fn toggle_note(text: &mut String, sel: Range<usize>) -> Range<usize> {
+    let (a, b) = (char_to_byte(text, sel.start), char_to_byte(text, sel.end));
+    let inside = |n: &Range<usize>| {
+        let closed = text[n.clone()].ends_with(NOTE_CLOSE);
+        // A bare cursor must be strictly inside, so a note just typed isn't undone.
+        if a == b { n.start < a && (a < n.end || !closed) } else { n.start <= a && b <= n.end }
+    };
+    if let Some(n) = notes(text).into_iter().find(inside) {
+        let closed = text[n.clone()].ends_with(NOTE_CLOSE) && n.len() >= NOTE_OPEN.len() + NOTE_CLOSE.len();
+        let inner_start = byte_to_char(text, n.start);
+        let inner_len = byte_to_char(text, n.end) - inner_start - NOTE_OPEN.len() - if closed { NOTE_CLOSE.len() } else { 0 };
+        if closed {
+            text.replace_range(n.end - NOTE_CLOSE.len()..n.end, "");
+        }
+        text.replace_range(n.start..n.start + NOTE_OPEN.len(), "");
+        return inner_start..inner_start + inner_len;
+    }
+    // A note stays on one line.
+    let b = text[a..b].find('\n').map_or(b, |p| a + p);
+    let end = sel.start + text[a..b].chars().count();
+    text.insert_str(b, NOTE_CLOSE);
+    text.insert_str(a, NOTE_OPEN);
+    let open = NOTE_OPEN.chars().count();
+    sel.start + open..end + open
 }
 
 /// Set the heading level (0 = plain) of every line touched by `sel`; toggles
@@ -379,5 +508,50 @@ mod tests {
         let sp = spans("- bullet\n12. number");
         assert!(sp.iter().any(|(r, s)| s.list && s.marker && r == &(0..2)));
         assert!(sp.iter().any(|(r, s)| s.list && s.marker && r == &(9..13)));
+    }
+
+    #[test]
+    fn notes_are_found_and_styled() {
+        let t = "He **left** [[check *date*]] early.\nOpen [[unclosed";
+        let n = notes(t);
+        assert_eq!(n.len(), 2);
+        assert_eq!(&t[n[0].clone()], "[[check *date*]]");
+        assert_eq!(&t[n[1].clone()], "[[unclosed");
+        assert_eq!(note_text(t, n[0].clone()), "check *date*");
+        let sp = spans(t);
+        // Inside the note, `*` is text, not italics.
+        assert!(sp.iter().any(|(r, s)| s.note && !s.marker && !s.italic && &t[r.clone()] == "check *date*"));
+        assert!(sp.iter().any(|(r, s)| s.note && s.marker && &t[r.clone()] == "]]"));
+        assert!(sp.iter().any(|(r, s)| s.note && !s.marker && &t[r.clone()] == "unclosed"));
+        assert!(sp.iter().any(|(r, s)| s.bold && &t[r.clone()] == "left"));
+    }
+
+    #[test]
+    fn stripping_notes_leaves_clean_text() {
+        assert_eq!(strip_notes("He said [[fix]] hello."), "He said hello.");
+        assert_eq!(strip_notes("[[fix]] He said."), "He said.");
+        assert_eq!(strip_notes("He said hello [[fix]]."), "He said hello.");
+        assert_eq!(strip_notes("One.\n[[a whole line]]\nTwo."), "One.\nTwo.");
+        assert_eq!(strip_notes("## [[title idea]]\nText"), "Text");
+        assert_eq!(strip_notes("Plain text."), "Plain text.");
+        assert_eq!(strip_notes("Keep\n#\n[[x]]"), "Keep\n#\n");
+    }
+
+    #[test]
+    fn toggling_a_note() {
+        let mut t = String::from("He left early.");
+        let sel = toggle_note(&mut t, 3..7);
+        assert_eq!(t, "He [[left]] early.");
+        assert_eq!(sel, 5..9);
+        let sel = toggle_note(&mut t, 6..6);
+        assert_eq!(t, "He left early.");
+        assert_eq!(sel, 3..7);
+        let sel = toggle_note(&mut t, 14..14);
+        assert_eq!(t, "He left early.[[]]");
+        assert_eq!(sel, 16..16);
+        // Right after a finished note, a new one starts instead.
+        let mut t = String::from("A [[b]]");
+        toggle_note(&mut t, 7..7);
+        assert_eq!(t, "A [[b]][[]]");
     }
 }

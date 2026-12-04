@@ -509,8 +509,10 @@ fn section_of(
     };
     let sp = &n.audio_section;
     let custom = sp.title.trim();
-    let (mut edits, orphans) = resolve_edits(&n.body, &n.audio_edits);
-    let lines = section_lines(&n.body, cast, &n.audio_speakers, &mut edits);
+    // Notes are the writer's own and are never read aloud.
+    let body = crate::format::strip_notes(&n.body);
+    let (mut edits, orphans) = resolve_edits(&body, &n.audio_edits);
+    let lines = section_lines(&body, cast, &n.audio_speakers, &mut edits);
     Section {
         id: n.id,
         spoken_title: if custom.is_empty() {

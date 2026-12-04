@@ -705,7 +705,8 @@ impl Node {
         if self.audio_speakers.is_empty() {
             return;
         }
-        let paras: std::collections::HashSet<&str> = self.body.lines().map(str::trim).collect();
+        let body = crate::format::strip_notes(&self.body);
+        let paras: std::collections::HashSet<&str> = body.lines().map(str::trim).collect();
         self.audio_speakers.retain(|k, _| paras.contains(k.as_str()));
     }
 
@@ -740,8 +741,9 @@ fn strip_numbered<'a>(line: &'a str, word: &str) -> Option<&'a str> {
     ok.then_some(if word == "Part" { rest } else { &rest[end..] })
 }
 
+/// Words a reader would see: inline notes don't count.
 pub fn count_words(text: &str) -> usize {
-    text.split_whitespace().count()
+    crate::format::strip_notes(text).split_whitespace().count()
 }
 
 fn find_in(nodes: &[Node], id: NodeId) -> Option<&Node> {
@@ -1283,8 +1285,9 @@ impl Book {
                 out.push(' ');
                 out.push_str(&n.title);
                 out.push_str("\n\n");
-                if !n.body.trim().is_empty() {
-                    out.push_str(n.body.trim_end());
+                let body = crate::format::strip_notes(&n.body);
+                if !body.trim().is_empty() {
+                    out.push_str(body.trim_end());
                     out.push_str("\n\n");
                 }
                 walk(&n.children, depth + 1, out);
@@ -1312,8 +1315,9 @@ impl Book {
             for n in nodes {
                 out.push_str(&n.title);
                 out.push_str("\n\n");
-                if !n.body.trim().is_empty() {
-                    out.push_str(&strip(n.body.trim_end()));
+                let body = crate::format::strip_notes(&n.body);
+                if !body.trim().is_empty() {
+                    out.push_str(&strip(body.trim_end()));
                     out.push_str("\n\n");
                 }
                 walk(&n.children, out);
@@ -1331,6 +1335,19 @@ impl Book {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn notes_never_export() {
+        let mut b = Book::default();
+        let id = b.roots[0].id;
+        b.find_mut(id).unwrap().body = "He left [[why?]] early.\n[[Fix the ending]]\nThe end.".into();
+        for out in [b.to_markdown(), b.to_plain_text()] {
+            assert!(out.contains("He left early.\nThe end."), "{out}");
+            assert!(!out.contains("[["));
+        }
+        let blocks = crate::manuscript::blocks(&b.find(id).unwrap().body);
+        assert_eq!(blocks.len(), 2);
+    }
+
     use super::*;
 
     fn titles(b: &Book) -> Vec<String> {

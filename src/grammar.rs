@@ -275,6 +275,16 @@ impl GrammarChecker {
     /// Issues in `text` that have been checked so far. Paragraphs not yet
     /// checked are sent to the worker and show up on a later frame.
     pub fn issues(&self, text: &str) -> Vec<Found> {
+        let mut out = self.all_issues(text);
+        // Notes are the writer's shorthand and aren't checked.
+        let notes = crate::format::notes(text);
+        if !notes.is_empty() {
+            out.retain(|f| !crate::format::in_note(&notes, &f.range));
+        }
+        out
+    }
+
+    fn all_issues(&self, text: &str) -> Vec<Found> {
         self.collect();
         let mut out = Vec::new();
         for (at, para) in paragraphs(text) {
