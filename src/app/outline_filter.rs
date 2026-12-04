@@ -42,6 +42,31 @@ fn short(name: &str) -> String {
 }
 
 impl App {
+    /// How many sections match the filter, out of how many.
+    pub(super) fn match_count(&self) -> (usize, usize) {
+        fn walk(nodes: &[Node], f: &Filter, out: &mut (usize, usize)) {
+            for n in nodes {
+                out.1 += 1;
+                if f.matches(n) {
+                    out.0 += 1;
+                }
+                walk(&n.children, f, out);
+            }
+        }
+        let mut out = (0, 0);
+        walk(&self.book.roots, &self.outline_filter, &mut out);
+        out
+    }
+
+    /// "3 of 9 sections match", shown while a filter is on.
+    pub(super) fn match_note(&self, ui: &mut egui::Ui) {
+        if self.outline_filter.is_all() {
+            return;
+        }
+        let (n, total) = self.match_count();
+        ui.weak(format!("{n} of {total} sections match"));
+    }
+
     fn filter_name(&self, f: &Filter, full: bool) -> String {
         match f {
             Filter::All => "All".into(),

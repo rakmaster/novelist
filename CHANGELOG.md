@@ -12,6 +12,16 @@ below when it changes.
 
 ## [Unreleased]
 
+## [0.6.5] - 2026-12-04
+
+### Added
+
+- **Cards.** A new **Cards** tab beside Edit and Format shows every section as an index card: its number and title, its synopsis, and its point of view, labels and word count along the bottom. A coloured stripe across the top shows its status, or **Color by** POV gives each point-of-view character a colour instead. Sections are grouped under their parts, with each part's chapter and word totals. **Card size** switches between small, medium and large. Click a card to select it, double-click it (or press Enter) to open it in Edit, and drag it to move the section, before or after another card or onto a part's heading. **+ New card** adds a section at the end of that part. A card's right-click menu sets its status, POV and labels. The outline stays beside the cards and follows the same selection.
+
+### Changed
+
+- **Filtering dims instead of hiding.** **Show:** in the outline no longer hides sections that don't match. They stay in place, faded, so you keep the shape of the whole book, and a note under the outline says how many sections match. The Cards tab fades non-matching cards the same way. Sections can now be dragged to new places while a filter is on.
+
 ## [0.6.4] - 2026-12-04
 
 ### Added
@@ -289,7 +299,8 @@ The original app, as Novelist. Not tagged.
 - Book-wide find and replace.
 - Markdown and plain-text import and export.
 
-[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.6.4...HEAD
+[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.6.5...HEAD
+[0.6.5]: https://github.com/rakmaster/wordmill/compare/v0.6.4...v0.6.5
 [0.6.4]: https://github.com/rakmaster/wordmill/compare/v0.6.3...v0.6.4
 [0.6.3]: https://github.com/rakmaster/wordmill/compare/v0.6.2...v0.6.3
 [0.6.2]: https://github.com/rakmaster/wordmill/compare/v0.6.1...v0.6.2
