@@ -12,6 +12,13 @@ below when it changes.
 
 ## [Unreleased]
 
+## [0.6.6] - 2026-12-04
+
+### Added
+
+- **Inline notes.** Write a note to yourself anywhere in a section's text by putting it in double brackets, `[[like this]]`. **Note** in the format bar, Format → Note to Yourself, or ⇧⌘N wraps the selected words in a note, or adds an empty one at the cursor. Do it again inside a note to turn it back into text. Notes sit on a soft amber highlight in the interface font, so they never look like the book. They never print or export (EPUB, Word, ODT, PDF, Markdown and plain text), aren't read in the audio script, aren't counted as words in any word count, the writing log or sprints, and aren't checked for spelling or grammar. A line holding only a note leaves no empty paragraph behind. Find still searches inside notes.
+- **Notes list.** When the book has notes, the status bar shows how many. Click it to list every note under its section, and click a note to go to it.
+
 ## [0.6.5] - 2026-12-04
 
 ### Added
@@ -299,7 +306,8 @@ The original app, as Novelist. Not tagged.
 - Book-wide find and replace.
 - Markdown and plain-text import and export.
 
-[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.6.5...HEAD
+[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.6.6...HEAD
+[0.6.6]: https://github.com/rakmaster/wordmill/compare/v0.6.5...v0.6.6
 [0.6.5]: https://github.com/rakmaster/wordmill/compare/v0.6.4...v0.6.5
 [0.6.4]: https://github.com/rakmaster/wordmill/compare/v0.6.3...v0.6.4
 [0.6.3]: https://github.com/rakmaster/wordmill/compare/v0.6.2...v0.6.3

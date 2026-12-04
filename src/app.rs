@@ -262,6 +262,7 @@ mod status;
 mod outline_filter;
 mod labels;
 mod cards;
+mod notes;
 use outline_filter::Filter;
 mod import_export;
 mod preferences;
@@ -2353,6 +2354,7 @@ impl App {
                     ui.separator();
                     ui.label(format!("{} in section", fmt_thousands(n.word_count())));
                 }
+            self.notes_status(ui);
             ui.separator();
             ui.weak(
                 self.path
@@ -2469,6 +2471,17 @@ impl App {
                         }
                     }
                 });
+            ui.separator();
+            if ui
+                .add(egui::Button::new("Note").fill(crate::editor::note_fill(ui.visuals())).min_size(vec2(44.0, 24.0)))
+                .on_hover_text(
+                    "A note to yourself, in [[double brackets]]. Notes never print or export, \
+                     and aren't counted as words. (Cmd/Ctrl+Shift+N)",
+                )
+                .clicked()
+            {
+                fmt = Some(FormatCmd::Note);
+            }
         });
         fmt
     }
@@ -4598,7 +4611,7 @@ impl App {
         let Some(n) = self.book.find_mut(id) else {
             return;
         };
-        let (map, _) = audio::resolve_edits(&n.body, &n.audio_edits);
+        let (map, _) = audio::resolve_edits(&crate::format::strip_notes(&n.body), &n.audio_edits);
         let was = match map.get(key) {
             Some(audio::EditState::Stale { was, .. }) => Some(was.clone()),
             _ => None,
@@ -5562,6 +5575,12 @@ impl eframe::App for App {
         }
         if key(Key::O) {
             self.request(&ctx, Pending::Open);
+        }
+        // Before ⌘N, which would otherwise take ⇧⌘N too.
+        if ctx.input_mut(|i| {
+            i.consume_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, Key::N))
+        }) {
+            fmt = Some(FormatCmd::Note);
         }
         if key(Key::N) {
             self.request(&ctx, Pending::New);

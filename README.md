@@ -16,6 +16,7 @@ Grouped by where they live in the app. Each release's details are in [CHANGELOG.
 - **Section status** — mark a section Draft, Revised or Done from its right-click menu or above its text. A small coloured dot shows it in the outline, and **Show:** at the top of the outline fades every section that isn’t that status.
 - **Point of view** — choose whose point of view a section is told from, from your Characters, beside its status or in its right-click menu. **Show:** filters the outline by POV too.
 - **Labels** — words of your own for sections, such as “flashback” or “battle”, ticked or added from “add labels” above the text or **Labels** in the right-click menu. **Show:** filters the outline by label too.
+- **Inline notes** — notes to yourself in the text, `[[like this]]`, from **Note** in the format bar or ⇧⌘N. They never print or export, aren’t counted as words or spell-checked, and the status bar lists them to jump to.
 - **Cards** — every section as an index card with its title, synopsis, POV, labels and words, grouped under its parts and striped by status or POV. Drag cards to reorder, double-click to open. Filters fade what doesn’t match rather than hiding it, here and in the outline.
 - **Focus mode** — the current section alone, full screen, with its title and synopsis pinned at the top: no outline, rail, toolbars or status bar. ⇧⌘F or View → Focus mode goes in and out, and Esc also leaves.
 - **Book length target** — optional. Click the word count in the status bar to set one, and it shows how far along the book is (“42,000 words · 52% of 80,000”). Off until you set it, with no streaks or nagging.
@@ -109,6 +110,7 @@ To release:
 | ⌘/Ctrl+F | Find |
 | ⌘/Ctrl+R | Find & Replace |
 | ⌘/Ctrl+B / I / U | Bold / Italic / Underline |
+| ⇧⌘/Ctrl+N | Note to yourself |
 | ⌘, (macOS) | Settings |
 | Shift+Enter / Enter | Previous / next find match |
 

@@ -128,7 +128,8 @@ fn bodies(book: &Book) -> HashMap<NodeId, String> {
 
 fn visit(nodes: &[Node], f: &mut impl FnMut(NodeId, &str)) {
     for n in nodes {
-        f(n.id, &n.body);
+        // Editing a note isn't writing the book.
+        f(n.id, &crate::format::strip_notes(&n.body));
         visit(&n.children, f);
     }
 }

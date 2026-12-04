@@ -69,6 +69,7 @@ impl MenuAction {
             "fmt_h3" => Self::Format(FormatCmd::Heading(3)),
             "fmt_ul" => Self::Format(FormatCmd::UnorderedList),
             "fmt_ol" => Self::Format(FormatCmd::OrderedList),
+            "fmt_note" => Self::Format(FormatCmd::Note),
             _ => return None,
         })
     }
@@ -189,6 +190,8 @@ impl NativeMenu {
             &sep(),
             &item("fmt_ul", "Bulleted List", None),
             &item("fmt_ol", "Numbered List", None),
+            &sep(),
+            &item("fmt_note", "Note to Yourself", Some(Accelerator::new(Some(cmd | Modifiers::SHIFT), Code::KeyN))),
         ]);
 
         let _ = menu.append_items(&[&app_menu, &file_menu, &edit_menu, &view_menu, &format_menu]);

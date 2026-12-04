@@ -26,6 +26,7 @@ pub enum FormatCmd {
     Heading(u8),
     UnorderedList,
     OrderedList,
+    Note,
 }
 
 pub enum SpellAction {
@@ -87,6 +88,13 @@ struct Look {
     color: Color32,
     weak: Color32,
     manuscript: bool,
+    /// Behind inline notes: a sticky-note amber.
+    note: Color32,
+}
+
+/// The fill behind inline notes, in light or dark mode.
+pub fn note_fill(visuals: &egui::Visuals) -> Color32 {
+    if visuals.dark_mode { Color32::from_rgb(0x4A, 0x3F, 0x24) } else { Color32::from_rgb(0xF7, 0xEB, 0xC6) }
 }
 
 fn build_job(
@@ -96,7 +104,7 @@ fn build_job(
     highlights: &[Range<usize>],
     current: Option<&Range<usize>>,
 ) -> LayoutJob {
-    let Look { size, color, weak, manuscript } = look;
+    let Look { size, color, weak, manuscript, note } = look;
     let spans = format::spans(text);
     let span_ranges: Vec<Range<usize>> = spans.iter().map(|s| s.0.clone()).collect();
     let mut points = vec![0, text.len()];
@@ -122,7 +130,12 @@ fn build_job(
             _ => 1.0,
         };
         let mut fmt = TextFormat {
-            font_id: serif(style.bold || style.heading > 0, size * scale),
+            // Notes are set in the interface font so they read as yours, not the book's.
+            font_id: if style.note {
+                FontId::proportional(size * scale * 0.9)
+            } else {
+                serif(style.bold || style.heading > 0, size * scale)
+            },
             color: if style.marker { weak } else { color },
             italics: style.italic,
             line_height: Some(size * scale * if manuscript && style.heading == 0 { DOUBLE_SPACING } else { SINGLE_SPACING }),
@@ -134,6 +147,9 @@ fn build_job(
         } else {
             0.0
         };
+        if style.note {
+            fmt.background = note;
+        }
         if style.underline && !style.marker {
             fmt.underline = Stroke::new(1.0, color);
         }
@@ -248,6 +264,7 @@ pub fn apply_format(ui: &egui::Ui, id: Id, text: &mut String, cmd: FormatCmd) ->
         FormatCmd::Heading(l) => format::toggle_heading(text, sel, l),
         FormatCmd::UnorderedList => format::toggle_list(text, sel, ListKind::Unordered),
         FormatCmd::OrderedList => format::toggle_list(text, sel, ListKind::Ordered),
+        FormatCmd::Note => format::toggle_note(text, sel),
     };
     state
         .cursor
@@ -386,7 +403,13 @@ pub fn styled_multiline(
 ) -> egui::WidgetAtomResponse {
     let tabbed = list_tab(ui, id, text);
     let look =
-        Look { size, color: ui.visuals().text_color(), weak: ui.visuals().weak_text_color(), manuscript: false };
+        Look {
+            size,
+            color: ui.visuals().text_color(),
+            weak: ui.visuals().weak_text_color(),
+            manuscript: false,
+            note: note_fill(ui.visuals()),
+        };
     let mut layouter = |ui: &egui::Ui, text: &dyn TextBuffer, wrap: f32| {
         let job = build_job(text.as_str(), wrap, look, &[], None);
         ui.fonts_mut(|f| f.layout_job(job))
@@ -432,6 +455,7 @@ pub fn body_editor(
         color: ui.visuals().text_color(),
         weak: ui.visuals().weak_text_color(),
         manuscript: env.manuscript,
+        note: note_fill(ui.visuals()),
     };
 
     let mut layouter = |ui: &egui::Ui, text: &dyn TextBuffer, wrap: f32| {

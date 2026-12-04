@@ -142,9 +142,11 @@ impl SpellChecker {
 
     /// Byte ranges of misspelled words in `text`.
     pub fn misspellings(&self, text: &str) -> Vec<Range<usize>> {
+        // Notes are the writer's shorthand and aren't checked.
+        let notes = crate::format::notes(text);
         words(text)
             .into_iter()
-            .filter(|r| !self.is_correct_at(text, r.clone()))
+            .filter(|r| !crate::format::in_note(&notes, r) && !self.is_correct_at(text, r.clone()))
             .collect()
     }
 }

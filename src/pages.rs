@@ -296,7 +296,9 @@ impl Builder<'_> {
         let lh = self.line_height();
         let mut fresh = true; // next paragraph follows a heading or break
         let mut space = self.size * 1.6;
-        for line in node.body.lines() {
+        // Inline notes never print.
+        let body = format::strip_notes(&node.body);
+        for line in body.lines() {
             let t = line.trim();
             if t.is_empty() {
                 continue;
