@@ -127,6 +127,23 @@ fn shade(v: &egui::Visuals, t: f32) -> Color32 {
     v.panel_fill.lerp_to_gamma(v.text_color(), t)
 }
 
+/// "Today", "Yesterday", "Wed, Dec 2", or with the year when it isn't this one.
+fn log_date(date: &str, today: chrono::NaiveDate) -> String {
+    let Ok(d) = chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d") else {
+        return date.to_string();
+    };
+    use chrono::Datelike;
+    if d == today {
+        "Today".into()
+    } else if today.pred_opt() == Some(d) {
+        "Yesterday".into()
+    } else if d.year() == today.year() {
+        d.format("%a, %b %-d").to_string()
+    } else {
+        d.format("%b %-d, %Y").to_string()
+    }
+}
+
 fn fmt_thousands(n: usize) -> String {
     let s = n.to_string();
     let mut out = String::new();
@@ -354,6 +371,8 @@ pub struct App {
     fmt_focus: Option<egui::Id>,
     /// Focus mode: only the current section's text, full screen.
     focus: Option<focus::Focus>,
+    /// Keeps today's writing-log entry current, when the book keeps a log.
+    log: Option<crate::writing_log::Tracker>,
     pending: Option<Pending>,
     allow_close: bool,
     autosave: autosave::Timer,
@@ -475,6 +494,7 @@ impl App {
             last_focus: None,
             fmt_focus: None,
             focus: None,
+            log: None,
             pending: None,
             allow_close: false,
             autosave: autosave::Timer::default(),
@@ -643,6 +663,10 @@ impl App {
         self.selected_char = book.characters.first().map(|c| c.id);
         self.selected_world = book.world.first().map(|e| e.id);
         self.selected = book.roots.first().map(|n| n.id);
+        self.log = book
+            .goals
+            .log_on
+            .then(|| crate::writing_log::Tracker::new(&book, crate::writing_log::today()));
         self.book = book;
         self.path = path;
         self.dirty = false;
@@ -713,6 +737,17 @@ impl App {
         }
     }
 
+    /// Bring today's writing-log entry up to date, if the book keeps a log.
+    fn update_log(&mut self) {
+        if !self.book.goals.log_on {
+            // Undo can bring back the book from before the log was turned on.
+            self.log = None;
+        }
+        if let Some(t) = &mut self.log {
+            t.update(&mut self.book, crate::writing_log::today());
+        }
+    }
+
     fn write_book(&mut self, path: PathBuf, automatic: bool) -> bool {
         // Before the first save of the day, keep the file as it was.
         let auto_note = if self.path.as_ref() == Some(&path) {
@@ -730,6 +765,7 @@ impl App {
         } else {
             ""
         };
+        self.update_log();
         self.book.format_version = crate::model::FORMAT_VERSION;
         match serde_json::to_string_pretty(&self.book)
             .map_err(|e| e.to_string())
@@ -2179,7 +2215,7 @@ impl App {
                 .add(egui::Label::new(count).sense(Sense::click()))
                 .on_hover_text(
                     "Words in your sections. The cover, title page and copyright page aren't counted. \
-                     Click to set a length target for the book.",
+                     Click for a length target and a writing log.",
                 );
             egui::Popup::from_toggle_button_response(&resp)
                 .align(egui::RectAlign::TOP_START)
@@ -2213,7 +2249,7 @@ impl App {
     /// The book-length target, from clicking the word count. Optional and
     /// off by default; it only ever shows how far the book has come.
     fn target_ui(&mut self, ui: &mut egui::Ui) {
-        ui.set_width(260.0);
+        ui.set_width(280.0);
         ui.label(egui::RichText::new("Book length target").strong());
         ui.weak("Optional. Shows how far along the book is, next to the word count. Many novels run 70,000 to 100,000 words.");
         ui.add_space(6.0);
@@ -2246,6 +2282,41 @@ impl App {
             ui.data_mut(|d| d.remove::<String>(id));
             ui.close();
         }
+        ui.add_space(4.0);
+        ui.separator();
+        self.log_ui(ui);
+    }
+
+    fn log_ui(&mut self, ui: &mut egui::Ui) {
+        ui.label(egui::RichText::new("Writing log").strong());
+        let mut on = self.book.goals.log_on;
+        if ui.checkbox(&mut on, "Keep a writing log for this book").changed() {
+            self.book.goals.log_on = on;
+            self.log = on.then(|| crate::writing_log::Tracker::new(&self.book, crate::writing_log::today()));
+            self.dirty = true;
+        }
+        if !on {
+            ui.weak("Notes the words you add and remove each day, so a day of revising counts too.");
+            return;
+        }
+        if self.log.as_mut().is_some_and(|t| t.update(&mut self.book, crate::writing_log::today())) {
+            self.dirty = true;
+        }
+        if self.book.goals.log.is_empty() {
+            ui.weak("Days you write or revise will appear here.");
+            return;
+        }
+        let today = crate::writing_log::today();
+        egui::ScrollArea::vertical().max_height(180.0).show(ui, |ui| {
+            egui::Grid::new("writing_log").num_columns(3).spacing([14.0, 4.0]).show(ui, |ui| {
+                for day in self.book.goals.log.iter().rev() {
+                    ui.label(log_date(&day.date, today));
+                    ui.label(format!("{} added", fmt_thousands(day.added as usize)));
+                    ui.weak(format!("{} removed", fmt_thousands(day.removed as usize)));
+                    ui.end_row();
+                }
+            });
+        });
     }
 
     /// Icons for Text, Characters, Background and Audio setup. Each name
@@ -2903,7 +2974,15 @@ impl App {
                 self.snapshot();
                 let mut restored = (*old).clone();
                 restored.keep_ids_after(&self.book);
+                // The log records what happened, so restoring an older book
+                // keeps today's log, and the restore itself isn't counted.
+                self.update_log();
+                restored.goals.log_on = self.book.goals.log_on;
+                restored.goals.log = std::mem::take(&mut self.book.goals.log);
                 self.book = restored;
+                if self.log.is_some() {
+                    self.log = Some(crate::writing_log::Tracker::new(&self.book, crate::writing_log::today()));
+                }
                 if self.selected.is_some_and(|s| self.book.find(s).is_none()) {
                     self.selected = self.book.roots.first().map(|n| n.id);
                 }
