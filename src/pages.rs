@@ -574,7 +574,7 @@ fn paint_cover(painter: &egui::Painter, rect: Rect, cover: Option<&egui::Texture
             painter.image(tex.id(), r, Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)), Color32::WHITE);
         }
         None => {
-            painter.rect_filled(rect.shrink(1.0), 1.0, Color32::from_rgb(0xEE, 0xEC, 0xF6));
+            painter.rect_filled(rect.shrink(1.0), 1.0, Color32::from_rgb(0xE9, 0xDF, 0xCB));
             painter.text(rect.center(), egui::Align2::CENTER_CENTER, "Cover", FontId::proportional(font), FAINT);
         }
     }

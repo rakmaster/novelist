@@ -10,7 +10,7 @@ use crate::model::Status;
 pub(super) fn color(status: Status) -> Color32 {
     match status {
         Status::Draft => Color32::from_rgb(0xD9, 0xA2, 0x1B),
-        Status::Revised => Color32::from_rgb(0x3A, 0x8E, 0xE6),
+        Status::Revised => Color32::from_rgb(0x5F, 0x86, 0x9A),
         Status::Done => Color32::from_rgb(0x34, 0xA8, 0x53),
     }
 }

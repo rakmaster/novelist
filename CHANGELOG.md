@@ -12,6 +12,12 @@ below when it changes.
 
 ## [Unreleased]
 
+## [0.6.3] - 2026-12-04
+
+### Changed
+
+- **Wordmill's own colours.** The window now uses the same palette as wordmill.app instead of Apple's stock grey and blue. In light mode the panels are warm paper with ink-coloured text, and the page you write on stays white. In dark mode everything is warm charcoal. Selections, the selected outline row, focus and hover outlines, and other highlights are rust instead of blue. The Revised status dot is a muted slate blue to match. Spelling and grammar underlines keep their usual red and blue, and the Format tab's page previews stay white.
+
 ## [0.6.2] - 2026-12-04
 
 ### Added
@@ -272,7 +278,8 @@ The original app, as Novelist. Not tagged.
 - Book-wide find and replace.
 - Markdown and plain-text import and export.
 
-[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.6.2...HEAD
+[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.6.3...HEAD
+[0.6.3]: https://github.com/rakmaster/wordmill/compare/v0.6.2...v0.6.3
 [0.6.2]: https://github.com/rakmaster/wordmill/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/rakmaster/wordmill/compare/v0.5.6...v0.6.1
 [0.5.6]: https://github.com/rakmaster/wordmill/compare/v0.5.5...v0.5.6

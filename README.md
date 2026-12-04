@@ -57,6 +57,7 @@ Grouped by where they live in the app. Each release's details are in [CHANGELOG.
 ### The app
 
 - **Layout** — Edit and Format tabs; an icon rail on the left of Edit for Text, Characters, Background, Audio and History.
+- **Look** — warm paper panels, a white page and rust highlights, matching wordmill.app, with a warm charcoal dark mode. Choose light, dark or the system setting in Settings → Appearance.
 - **Settings** — topics on the left (Editor, Grammar, Appearance, Manuscripts, Export, Audio service) with a search box, and each topic's settings on the right. Everything saves as soon as it changes and is remembered between launches.
 - **Menus** — native File, Edit and Settings… (⌘,) menus on macOS; in-window menus elsewhere.
 - **Icon** — a windmill wheel; a layered Liquid Glass icon on macOS 26 that follows the system icon style. `scripts/build-icon.sh` redraws it.
