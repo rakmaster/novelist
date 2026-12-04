@@ -1,6 +1,6 @@
 //! The Cards tab: the outline as index cards, grouped under their parts, in
 //! book order. Each card shows its number, title, synopsis, point of view,
-//! labels and word count, with a stripe coloured by status or POV. Cards are
+//! labels and word count, with a stripe coloured by status, POV or plotline. Cards are
 //! dragged to reorder, and the outline filter dims the cards that don't
 //! match rather than hiding them, so the shape of the whole book stays in
 //! view.
@@ -41,6 +41,8 @@ pub(super) enum ColorBy {
     #[default]
     Status,
     Pov,
+    /// The stripe is split between the plotlines the section is in.
+    Plotlines,
 }
 
 /// Muted colours for points of view, one per character in list order.
@@ -68,6 +70,8 @@ struct Card {
     status: Option<crate::model::Status>,
     pov: Option<NodeId>,
     labels: Vec<String>,
+    /// Plotlines the section is in, in the book's plotline order.
+    plot: Vec<NodeId>,
     words: usize,
     chapter: bool,
     dim: bool,
@@ -89,6 +93,7 @@ fn collect(book: &crate::model::Book, filter: &Filter) -> Vec<Group> {
         status: n.status,
         pov: n.pov,
         labels: n.labels.clone(),
+        plot: book.plotlines.iter().map(|p| p.id).filter(|p| n.plot.contains_key(p)).collect(),
         words: n.word_count(),
         chapter: n.kind() == NodeKind::Chapter,
         dim: !filter.matches(n),
@@ -126,6 +131,7 @@ impl App {
         match self.card_color_by {
             ColorBy::Status => card.status.map_or(none, status::color),
             ColorBy::Pov => card.pov.and_then(|p| pov_color(&self.book, p)).unwrap_or(none),
+            ColorBy::Plotlines => card.plot.first().and_then(|p| plot::plotline_color(&self.book, *p)).unwrap_or(none),
         }
     }
 
@@ -151,9 +157,12 @@ impl App {
                 let name = match self.card_color_by {
                     ColorBy::Status => "Status",
                     ColorBy::Pov => "Point of view",
+                    ColorBy::Plotlines => "Plotlines",
                 };
                 ui.menu_button(name, |ui| {
-                    for (c, label) in [(ColorBy::Status, "Status"), (ColorBy::Pov, "Point of view")] {
+                    for (c, label) in
+                        [(ColorBy::Status, "Status"), (ColorBy::Pov, "Point of view"), (ColorBy::Plotlines, "Plotlines")]
+                    {
                         if ui.add(egui::Button::selectable(self.card_color_by == c, label)).clicked() {
                             self.card_color_by = c;
                             ui.close();
@@ -286,6 +295,17 @@ impl App {
         };
         let stripe = egui::Rect::from_min_size(rect.min, vec2(rect.width(), 4.0));
         p.rect_filled(stripe, egui::CornerRadius { nw: 2, ne: 2, sw: 0, se: 0 }, self.stripe_color(c, &v));
+        // With plotlines, the stripe is shared out between them.
+        if self.card_color_by == ColorBy::Plotlines && c.plot.len() > 1 {
+            let w = rect.width() / c.plot.len() as f32;
+            for (i, pl) in c.plot.iter().enumerate().skip(1) {
+                if let Some(col) = plot::plotline_color(&self.book, *pl) {
+                    let seg = egui::Rect::from_min_size(rect.min + vec2(w * i as f32, 0.0), vec2(w, 4.0));
+                    let ne = if i + 1 == c.plot.len() { 2 } else { 0 };
+                    p.rect_filled(seg, egui::CornerRadius { nw: 0, ne, sw: 0, se: 0 }, col);
+                }
+            }
+        }
         p.rect_stroke(rect, 2.0, border, egui::StrokeKind::Inside);
 
         let inner = rect.shrink2(vec2(10.0, 8.0));

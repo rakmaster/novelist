@@ -107,6 +107,20 @@ pub struct Node {
     /// in the section, whether or not the text names them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub appearing: Vec<NodeId>,
+    /// The plotlines this section moves forward, keyed by plotline id, each
+    /// with a short note of what happens to that plotline here (may be empty).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub plot: BTreeMap<NodeId, String>,
+}
+
+/// A thread of the story that runs through several sections, such as the
+/// main quest or a subplot. Its colour comes from its place in the list.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Plotline {
+    pub id: NodeId,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub description: String,
 }
 
 /// A label as it should be stored: trimmed, and spelled the way the book
@@ -596,7 +610,9 @@ pub enum DropPos {
 /// 1: everything before audio text. 2: audio rules, rewrites, section speech.
 /// 3: the book-length target. 4: the writing log. 5: the target date.
 /// 6: section status. 7: section point of view. 8: section labels.
-pub const FORMAT_VERSION: u32 = 11;
+/// 9: facts and who's here. 10: dismissed story checks. 11: front and back
+/// matter. 12: plotlines.
+pub const FORMAT_VERSION: u32 = 12;
 
 /// Optional writing goals for a book. Each is off until the author sets it,
 /// and they only ever describe what has been written, never what hasn't.
@@ -706,6 +722,9 @@ pub struct Book {
     /// Story checks the writer has said aren't mistakes (see `story_checks`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub dismissed_checks: Vec<String>,
+    /// The book's plotlines, in the order they're shown.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plotlines: Vec<Plotline>,
     next_id: NodeId,
 }
 
@@ -725,6 +744,7 @@ impl Default for Book {
             style: BookStyle::default(),
             goals: Goals::default(),
             dismissed_checks: Vec::new(),
+            plotlines: Vec::new(),
             next_id: 1,
         };
         book.add_child(None, "Chapter 1");
@@ -903,6 +923,7 @@ impl Book {
             pov: None,
             labels: Vec::new(),
             appearing: Vec::new(),
+            plot: BTreeMap::new(),
         }
     }
 
@@ -956,6 +977,75 @@ impl Book {
     pub fn remove_character(&mut self, id: NodeId) {
         self.characters.retain(|c| c.id != id);
         self.forget(id);
+    }
+
+    pub fn add_plotline(&mut self, name: &str) -> NodeId {
+        let id = self.next_id;
+        self.next_id += 1;
+        self.plotlines.push(Plotline { id, name: name.into(), description: String::new() });
+        id
+    }
+
+    /// Delete a plotline and take every section out of it, notes and all.
+    pub fn remove_plotline(&mut self, id: NodeId) -> bool {
+        let before = self.plotlines.len();
+        self.plotlines.retain(|p| p.id != id);
+        fn clear(nodes: &mut [Node], id: NodeId) {
+            for n in nodes {
+                n.plot.remove(&id);
+                clear(&mut n.children, id);
+            }
+        }
+        clear(&mut self.roots, id);
+        self.plotlines.len() != before
+    }
+
+    /// Move a plotline one place left (`-1`) or right (`1`) in the list.
+    pub fn move_plotline(&mut self, id: NodeId, by: isize) -> bool {
+        let Some(i) = self.plotlines.iter().position(|p| p.id == id) else { return false };
+        let j = i as isize + by;
+        if j < 0 || j as usize >= self.plotlines.len() {
+            return false;
+        }
+        self.plotlines.swap(i, j as usize);
+        true
+    }
+
+    /// Put a section in a plotline (keeping any note it had) or take it out.
+    pub fn set_in_plotline(&mut self, section: NodeId, plotline: NodeId, on: bool) -> bool {
+        if !self.plotlines.iter().any(|p| p.id == plotline) {
+            return false;
+        }
+        let Some(n) = self.find_mut(section) else { return false };
+        if on && n.kind() == NodeKind::Part {
+            return false;
+        }
+        match (on, n.plot.contains_key(&plotline)) {
+            (true, false) => {
+                n.plot.insert(plotline, String::new());
+                true
+            }
+            (false, true) => {
+                n.plot.remove(&plotline);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// How many sections each plotline has, by plotline id.
+    pub fn plotline_counts(&self) -> HashMap<NodeId, usize> {
+        fn walk(nodes: &[Node], out: &mut HashMap<NodeId, usize>) {
+            for n in nodes {
+                for id in n.plot.keys() {
+                    *out.entry(*id).or_default() += 1;
+                }
+                walk(&n.children, out);
+            }
+        }
+        let mut out = HashMap::new();
+        walk(&self.roots, &mut out);
+        out
     }
 
     /// Delete a Background entry and untag it from every section.
@@ -1054,6 +1144,10 @@ impl Book {
         match self.find_mut(id) {
             Some(n) if n.kind() != kind || n.kind.is_none() => {
                 n.kind = Some(kind);
+                // Parts are headings in the Plot grid, not plotline beats.
+                if kind == NodeKind::Part {
+                    n.plot.clear();
+                }
                 true
             }
             _ => false,
@@ -1676,9 +1770,53 @@ mod tests {
         assert_eq!(b.dismissed_checks, vec!["variant:5:Mra".to_string()]);
         assert_eq!(b.find(1).unwrap().kind(), NodeKind::Front);
         assert_eq!(b.find(3).unwrap().kind(), NodeKind::Back);
+        // 0.6.9: format 11, front and back matter stored as set.
+        let (b, _) = parse_book(&book(11, r#"{"id":1,"title":"One"},{"id":2,"title":"Coda","kind":"Front"}"#, "")).unwrap();
+        assert_eq!(b.find(2).unwrap().kind(), NodeKind::Front);
         // A book from a newer Wordmill is flagged.
         let (_, newer) = parse_book(&book(FORMAT_VERSION + 1, "", "")).unwrap();
         assert!(newer);
+    }
+
+    #[test]
+    fn plotlines_are_saved_reordered_and_forgotten() {
+        let mut b = Book::default();
+        let one = b.roots[0].id;
+        let two = b.add_child(None, "Two").unwrap();
+        let quest = b.add_plotline("Main quest");
+        let island = b.add_plotline("Sancho's island");
+        assert!(b.set_in_plotline(one, quest, true));
+        assert!(!b.set_in_plotline(one, quest, true), "already in it");
+        assert!(b.set_in_plotline(two, quest, true));
+        assert!(b.set_in_plotline(two, island, true));
+        assert!(!b.set_in_plotline(two, 999, true), "no such plotline");
+        // Parts are headings, not beats: they can't join, and becoming one leaves.
+        let part = b.add_child(None, "Three").unwrap();
+        assert!(b.set_in_plotline(part, quest, true));
+        b.set_kind(part, NodeKind::Part);
+        assert!(b.find(part).unwrap().plot.is_empty());
+        assert!(!b.set_in_plotline(part, quest, true));
+        b.find_mut(two).unwrap().plot.insert(island, "the promise".into());
+        assert_eq!(b.plotline_counts()[&quest], 2);
+        // Saved and read back.
+        let json = serde_json::to_string(&b).unwrap();
+        let (back, _) = parse_book(&json).unwrap();
+        assert_eq!(back.plotlines, b.plotlines);
+        assert_eq!(back.find(two).unwrap().plot[&island], "the promise");
+        // Reordering moves the column; it can't go past either end.
+        assert!(b.move_plotline(island, -1));
+        assert!(!b.move_plotline(island, -1));
+        assert_eq!(b.plotlines[0].id, island);
+        // Taking a section out drops its note; deleting a plotline clears it everywhere.
+        assert!(b.set_in_plotline(two, island, false));
+        assert!(b.set_in_plotline(two, island, true));
+        assert_eq!(b.find(two).unwrap().plot[&island], "");
+        assert!(b.remove_plotline(quest));
+        assert!(b.find(one).unwrap().plot.is_empty());
+        assert!(!b.find(two).unwrap().plot.contains_key(&quest));
+        // A book without plotlines doesn't mention them.
+        let json = serde_json::to_string(&Book::default()).unwrap();
+        assert!(!json.contains("plot"));
     }
 
     #[test]

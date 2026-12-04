@@ -1,5 +1,5 @@
 //! The outline filter: **Show:** at the top of the outline narrows it to
-//! sections with one status or one point-of-view character.
+//! sections with one status, point-of-view character, label or plotline.
 
 use super::*;
 use crate::model::{Node, Status};
@@ -12,6 +12,7 @@ pub(super) enum Filter {
     Status(Option<Status>),
     Pov(Option<NodeId>),
     Label(String),
+    Plotline(NodeId),
 }
 
 impl Filter {
@@ -25,6 +26,7 @@ impl Filter {
             Filter::Status(s) => n.status == *s,
             Filter::Pov(p) => n.pov == *p,
             Filter::Label(l) => n.has_label(l),
+            Filter::Plotline(p) => n.plot.contains_key(p),
         }
     }
 }
@@ -75,6 +77,10 @@ impl App {
             Filter::Label(l) => short(l),
             Filter::Status(None) => "No status".into(),
             Filter::Pov(None) => "No POV".into(),
+            Filter::Plotline(id) => {
+                let name = self.book.plotlines.iter().find(|p| p.id == *id).map_or("Plotline", |p| p.name.as_str());
+                if full { name.to_string() } else { short(name) }
+            }
             Filter::Pov(p) => match self.book.pov_name(*p) {
                 Some(n) if full => n.to_string(),
                 Some(n) => short(n),
@@ -127,9 +133,17 @@ impl App {
                     pick(ui, Filter::Label(l), None, Some(n));
                 }
             }
+            if !self.book.plotlines.is_empty() {
+                let counts = self.book.plotline_counts();
+                ui.separator();
+                ui.weak("Plotlines");
+                for p in &self.book.plotlines {
+                    pick(ui, Filter::Plotline(p.id), None, Some(counts.get(&p.id).copied().unwrap_or(0)));
+                }
+            }
         })
         .response
-        .on_hover_text("Show only sections with a given status, point of view or label");
+        .on_hover_text("Show only sections with a given status, point of view, label or plotline");
         chosen
     }
 }
