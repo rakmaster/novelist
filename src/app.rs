@@ -206,6 +206,7 @@ enum Pending {
 enum OutlineAction {
     Filter(Filter),
     SetPov(NodeId, Option<NodeId>),
+    Label(NodeId, labels::LabelChange),
     SetStatus(NodeId, Option<crate::model::Status>),
     Select(NodeId),
     Toggle(NodeId),
@@ -235,6 +236,7 @@ struct Row {
     label: String,
     status: Option<crate::model::Status>,
     pov: Option<NodeId>,
+    labels: Vec<String>,
     /// Shown only because a section inside it matches the outline filter.
     context: bool,
 }
@@ -255,6 +257,7 @@ mod goals;
 mod sprint;
 mod status;
 mod outline_filter;
+mod labels;
 use outline_filter::Filter;
 mod import_export;
 mod preferences;
@@ -921,6 +924,10 @@ impl App {
             OutlineAction::SetStatus(id, s) => self.structural(|b| b.set_status(id, s)),
             OutlineAction::Filter(f) => self.outline_filter = f,
             OutlineAction::SetPov(id, p) => self.structural(|b| b.set_pov(id, p)),
+            OutlineAction::Label(id, change) => self.structural(|b| match change {
+                labels::LabelChange::Add(l) => b.add_label(id, &l),
+                labels::LabelChange::Remove(l) => b.remove_label(id, &l),
+            }),
             OutlineAction::Rename(id, title) => {
                 if let Some(n) = self.book.find_mut(id).filter(|n| n.title != title) {
                     n.title = title;
@@ -1657,7 +1664,7 @@ impl App {
             nodes: &[crate::model::Node],
             depth: usize,
             nums: &HashMap<NodeId, String>,
-            filter: Filter,
+            filter: &Filter,
             out: &mut Vec<Row>,
         ) -> bool {
             let mut any = false;
@@ -1675,6 +1682,7 @@ impl App {
                     label: nums.get(&n.id).cloned().unwrap_or_default(),
                     status: n.status,
                     pov: n.pov,
+                    labels: n.labels.clone(),
                     context: !matches,
                 });
                 let inner = if n.collapsed && filter.is_all() {
@@ -1692,7 +1700,7 @@ impl App {
         }
         let nums = self.book.chapter_numbers();
         let mut out = Vec::new();
-        walk(&self.book.roots, 0, &nums, self.outline_filter, &mut out);
+        walk(&self.book.roots, 0, &nums, &self.outline_filter, &mut out);
         out
     }
 
@@ -1928,6 +1936,9 @@ impl App {
                 if let Some(name) = self.book.pov_name(row.pov) {
                     hover += &format!("POV: {name}\n");
                 }
+                if !row.labels.is_empty() {
+                    hover += &format!("Labels: {}\n", row.labels.join(", "));
+                }
                 if !hover.is_empty() {
                     hover.push('\n');
                 }
@@ -1977,6 +1988,12 @@ impl App {
                     ui.menu_button("Point of view", |ui| {
                         if let Some(p) = outline_filter::pov_menu(ui, &outline_filter::pov_choices(&self.book), row.pov) {
                             acts.push(OutlineAction::SetPov(row.id, p));
+                        }
+                    });
+                    ui.menu_button("Labels", |ui| {
+                        let salt = egui::Id::unique(("outline_labels", row.id));
+                        if let Some(c) = labels::labels_menu(ui, salt, &self.book.labels(), &row.labels) {
+                            acts.push(OutlineAction::Label(row.id, c));
                         }
                     });
                     ui.menu_button("Section type", |ui| {
@@ -2069,6 +2086,7 @@ impl App {
         };
         let chapter_nums = book.chapter_numbers();
         let povs = outline_filter::pov_choices(book);
+        let all_labels = book.labels();
         let mut new_selected = None;
         let serif_bold = FontFamily::Name(editor::SERIF_BOLD.into());
 
@@ -2125,6 +2143,19 @@ impl App {
                             })
                             .response
                             .on_hover_text("Whose point of view this section is told from");
+                            let labels_text = if node.labels.is_empty() {
+                                egui::RichText::new("add labels").small()
+                            } else {
+                                egui::RichText::new(labels::summary(&node.labels)).small()
+                            };
+                            ui.menu_button(labels_text, |ui| {
+                                let salt = egui::Id::unique(("header_labels", id));
+                                if let Some(c) = labels::labels_menu(ui, salt, &all_labels, &node.labels) {
+                                    *dirty |= labels::apply(node, &all_labels, c);
+                                }
+                            })
+                            .response
+                            .on_hover_text("Words of your own for this section, to filter the outline by");
                         });
                         let font = FontId::new(env.font_size * 1.9, serif_bold.clone());
                         let rename = title_rename_id(id);

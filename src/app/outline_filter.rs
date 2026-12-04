@@ -5,24 +5,26 @@ use super::*;
 use crate::model::{Node, Status};
 use status::{color, dot_label};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) enum Filter {
     #[default]
     All,
     Status(Option<Status>),
     Pov(Option<NodeId>),
+    Label(String),
 }
 
 impl Filter {
-    pub(super) fn is_all(self) -> bool {
-        self == Filter::All
+    pub(super) fn is_all(&self) -> bool {
+        *self == Filter::All
     }
 
-    pub(super) fn matches(self, n: &Node) -> bool {
+    pub(super) fn matches(&self, n: &Node) -> bool {
         match self {
             Filter::All => true,
-            Filter::Status(s) => n.status == s,
-            Filter::Pov(p) => n.pov == p,
+            Filter::Status(s) => n.status == *s,
+            Filter::Pov(p) => n.pov == *p,
+            Filter::Label(l) => n.has_label(l),
         }
     }
 }
@@ -40,13 +42,15 @@ fn short(name: &str) -> String {
 }
 
 impl App {
-    fn filter_name(&self, f: Filter, full: bool) -> String {
+    fn filter_name(&self, f: &Filter, full: bool) -> String {
         match f {
             Filter::All => "All".into(),
             Filter::Status(Some(s)) => s.label().into(),
+            Filter::Label(l) if full => l.clone(),
+            Filter::Label(l) => short(l),
             Filter::Status(None) => "No status".into(),
             Filter::Pov(None) => "No POV".into(),
-            Filter::Pov(p) => match self.book.pov_name(p) {
+            Filter::Pov(p) => match self.book.pov_name(*p) {
                 Some(n) if full => n.to_string(),
                 Some(n) => short(n),
                 None => "POV".into(),
@@ -57,19 +61,19 @@ impl App {
     /// The filter button at the top of the outline. Returns a new filter
     /// when one is picked.
     pub(super) fn outline_filter_ui(&self, ui: &mut egui::Ui) -> Option<Filter> {
-        let f = self.outline_filter;
+        let f = &self.outline_filter;
         let mut text = egui::RichText::new(format!("Show: {}", self.filter_name(f, false)));
         if let Filter::Status(Some(s)) = f {
-            text = text.color(color(s));
+            text = text.color(color(*s));
         }
         let statuses = self.book.status_counts();
         let povs = self.book.pov_counts();
         let mut chosen = None;
         ui.menu_button(text, |ui| {
             let mut pick = |ui: &mut egui::Ui, choice: Filter, dot: Option<Status>, n: Option<usize>| {
-                let name = self.filter_name(choice, true);
+                let name = self.filter_name(&choice, true);
                 let label = n.map_or(name.clone(), |n| format!("{name} ({n})"));
-                if dot_label(ui, f == choice, dot, &label).clicked() {
+                if dot_label(ui, *f == choice, dot, &label).clicked() {
                     chosen = Some(choice);
                     ui.close();
                 }
@@ -90,9 +94,17 @@ impl App {
                 }
                 pick(ui, Filter::Pov(None), None, Some(povs.get(&None).copied().unwrap_or(0)));
             }
+            let labels = self.book.labels();
+            if !labels.is_empty() {
+                ui.separator();
+                ui.weak("Labels");
+                for (l, n) in labels {
+                    pick(ui, Filter::Label(l), None, Some(n));
+                }
+            }
         })
         .response
-        .on_hover_text("Show only sections with a given status or point of view");
+        .on_hover_text("Show only sections with a given status, point of view or label");
         chosen
     }
 }
