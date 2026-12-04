@@ -12,6 +12,20 @@ below when it changes.
 
 ## [Unreleased]
 
+## [0.6.8] - 2026-12-04
+
+### Added
+
+- **Story checks.** Edit → Check story…, or **Check story…** in the Characters and Background lists, compares the text with the names and facts you've entered and lists where they disagree. Nothing changes unless you choose to, and everything runs on your computer.
+  - **Name variants:** a capitalised word one or two letters away from a character's or Background entry's name, such as "Sanco" for "Sancho". **Add as other name** adds it to that entry's other names, for a nickname or a spelling you meant.
+  - **Facts:** where a paragraph names one character (or one Background entry) and no other, and says something that contradicts one of its facts. For now that means colours ("her blue eyes" when the fact is "eyes: grey") and ages ("forty years old" when the fact is "age: 50"). Facts with words like "nearly" or "about" aren't checked.
+  - **Show** goes to the place in the text, and again to the next one. **Not a mistake** hides a check for good, and **Show them again** at the bottom brings back any you've hidden.
+  - Words inside inline notes aren't checked.
+
+### Changed
+
+- **Book format version 10.** Checks you mark as not a mistake are saved in the book. A book saved by this version and opened in an older Wordmill opens without its file path, so Save there asks for a new file instead of dropping them.
+
 ## [0.6.7] - 2026-12-04
 
 ### Added
@@ -319,7 +333,8 @@ The original app, as Novelist. Not tagged.
 - Book-wide find and replace.
 - Markdown and plain-text import and export.
 
-[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.6.7...HEAD
+[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.6.8...HEAD
+[0.6.8]: https://github.com/rakmaster/wordmill/compare/v0.6.7...v0.6.8
 [0.6.7]: https://github.com/rakmaster/wordmill/compare/v0.6.6...v0.6.7
 [0.6.6]: https://github.com/rakmaster/wordmill/compare/v0.6.5...v0.6.6
 [0.6.5]: https://github.com/rakmaster/wordmill/compare/v0.6.4...v0.6.5

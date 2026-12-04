@@ -27,6 +27,7 @@ mod settings;
 mod shots;
 mod grammar;
 mod spell;
+mod story_checks;
 mod templates;
 mod theme;
 mod versions;

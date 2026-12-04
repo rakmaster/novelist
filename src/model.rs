@@ -571,7 +571,7 @@ pub enum DropPos {
 /// 1: everything before audio text. 2: audio rules, rewrites, section speech.
 /// 3: the book-length target. 4: the writing log. 5: the target date.
 /// 6: section status. 7: section point of view. 8: section labels.
-pub const FORMAT_VERSION: u32 = 9;
+pub const FORMAT_VERSION: u32 = 10;
 
 /// Optional writing goals for a book. Each is off until the author sets it,
 /// and they only ever describe what has been written, never what hasn't.
@@ -678,6 +678,9 @@ pub struct Book {
     pub style: BookStyle,
     #[serde(default)]
     pub goals: Goals,
+    /// Story checks the writer has said aren't mistakes (see `story_checks`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub dismissed_checks: Vec<String>,
     next_id: NodeId,
 }
 
@@ -696,6 +699,7 @@ impl Default for Book {
             front: FrontMatter::default(),
             style: BookStyle::default(),
             goals: Goals::default(),
+            dismissed_checks: Vec::new(),
             next_id: 1,
         };
         book.add_child(None, "Chapter 1");

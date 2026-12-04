@@ -266,6 +266,7 @@ mod labels;
 mod cards;
 mod notes;
 mod bible;
+mod checks;
 use outline_filter::Filter;
 mod import_export;
 mod preferences;
@@ -309,6 +310,11 @@ pub struct App {
     /// Grammar rules turned off in Settings or from the right-click menu.
     grammar_off: Vec<String>,
     spell_open: bool,
+    /// The Story checks window.
+    checks_open: bool,
+    checks_cache: Option<(u64, Vec<crate::story_checks::Finding>)>,
+    /// Which place each check's Show button goes to next.
+    checks_step: HashMap<String, usize>,
     spell_suggestions: Option<(String, Vec<String>)>,
     import_open: bool,
     import_text: String,
@@ -465,6 +471,9 @@ impl App {
             grammar_on: true,
             grammar_off: Vec::new(),
             spell_open: false,
+            checks_open: false,
+            checks_cache: None,
+            checks_step: HashMap::new(),
             spell_suggestions: None,
             import_open: false,
             import_text: String::new(),
@@ -582,6 +591,7 @@ impl App {
         self.front = None;
         self.selected = Some(ids.mills);
         self.spell_open = false;
+        self.checks_open = false;
         self.settings_open = false;
         self.focus = None;
         self.message.clear();
@@ -1265,6 +1275,13 @@ impl App {
         {
             self.bible_map = true;
         }
+        if ui
+            .button("Check story\u{2026}")
+            .on_hover_text("Find names spelled differently and text that disagrees with your facts")
+            .clicked()
+        {
+            self.checks_open = true;
+        }
         let counts: HashMap<NodeId, usize> = self
             .mention_cache
             .as_ref()
@@ -1465,6 +1482,13 @@ impl App {
             .clicked()
         {
             self.bible_map = true;
+        }
+        if ui
+            .button("Check story\u{2026}")
+            .on_hover_text("Find names spelled differently and text that disagrees with your facts")
+            .clicked()
+        {
+            self.checks_open = true;
         }
         let counts: HashMap<NodeId, usize> = self
             .mention_cache
@@ -5462,6 +5486,9 @@ impl App {
         if self.spell_open {
             self.spelling_window(ctx);
         }
+        if self.checks_open {
+            self.story_checks_window(ctx);
+        }
         if self.import_open {
             self.import_window(ctx);
         }
@@ -5561,6 +5588,7 @@ impl eframe::App for App {
                         self.find.focus = true;
                     }
                     MenuAction::CheckSpelling => self.spell_open = true,
+                    MenuAction::CheckStory => self.checks_open = true,
                     MenuAction::ToggleSpell => self.spell_on = !self.spell_on,
                     MenuAction::ToggleGrammar => self.grammar_on = !self.grammar_on,
                     MenuAction::FocusMode => self.toggle_focus(&ctx),
@@ -5737,6 +5765,10 @@ impl eframe::App for App {
                     ui.separator();
                     if ui.button("Check spelling…").clicked() {
                         self.spell_open = true;
+                        ui.close();
+                    }
+                    if ui.button("Check story…").clicked() {
+                        self.checks_open = true;
                         ui.close();
                     }
                     if ui
