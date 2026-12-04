@@ -484,7 +484,7 @@ mod tests {
         assert_eq!(book.title, "Road Book");
         assert_eq!(
             outline(&book),
-            vec![("Prologue".into(), NodeKind::Matter, 0), ("The Road".into(), NodeKind::Chapter, 0)]
+            vec![("Prologue".into(), NodeKind::Front, 0), ("The Road".into(), NodeKind::Chapter, 0)]
         );
         assert_eq!(book.roots[1].body, "They rode.\nAnd rode.\nAnd rode on.\n## Later\nStill riding.\n#\nNight.");
     }
@@ -508,7 +508,7 @@ mod tests {
                 ("The First Sally".into(), NodeKind::Part, 0),
                 ("Rides Out".into(), NodeKind::Chapter, 1),
                 ("Mills".into(), NodeKind::Chapter, 1),
-                ("Epilogue".into(), NodeKind::Matter, 0),
+                ("Epilogue".into(), NodeKind::Back, 0),
             ]
         );
     }
@@ -530,7 +530,7 @@ mod tests {
         assert_eq!(
             outline(&imported.book),
             vec![
-                ("Front matter".into(), NodeKind::Matter, 0),
+                ("Front matter".into(), NodeKind::Front, 0),
                 ("PART ONE".into(), NodeKind::Part, 0),
                 ("Chapter 1".into(), NodeKind::Chapter, 1),
                 ("CHAPTER TWO: The Inn".into(), NodeKind::Chapter, 1),

@@ -349,7 +349,9 @@ fn build(mut items: Vec<Item>) -> (Vec<Section>, bool) {
                 {
                     (NodeKind::Part, None)
                 } else if is_matter(&text) {
-                    (NodeKind::Matter, None)
+                    // After the first chapter, a prologue-like heading is back matter.
+                    let after = sections.iter().any(|s| s.kind == NodeKind::Chapter);
+                    (if after { NodeKind::Back } else { NodeKind::Front }, None)
                 } else if level < chapter_level {
                     (NodeKind::Chapter, None)
                 } else {
@@ -381,7 +383,7 @@ fn push_line(sections: &mut Vec<Section>, front: &mut bool, line: String) {
     if sections.is_empty() {
         *front = true;
         sections.push(Section {
-            kind: NodeKind::Matter,
+            kind: NodeKind::Front,
             parent: None,
             title: "Front matter".into(),
             lines: Vec::new(),
@@ -424,7 +426,7 @@ pub fn assemble(paras: Vec<Para>, title: String, author: String, fallback_title:
         match kind {
             NodeKind::Part => parts += 1,
             NodeKind::Chapter => chapters += 1,
-            NodeKind::Matter => {}
+            NodeKind::Front | NodeKind::Back => {}
         }
         ids.push(id);
     }

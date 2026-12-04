@@ -55,6 +55,11 @@ const POV_COLORS: [Color32; 8] = [
     Color32::from_rgb(0x7A, 0x6A, 0x5C),
 ];
 
+/// The colour a point-of-view character has on cards and in the header row.
+pub(super) fn pov_color(book: &crate::model::Book, pov: NodeId) -> Option<Color32> {
+    book.characters.iter().position(|c| c.id == pov).map(|i| POV_COLORS[i % POV_COLORS.len()])
+}
+
 struct Card {
     id: NodeId,
     number: String,
@@ -120,10 +125,7 @@ impl App {
         let none = v.widgets.noninteractive.bg_stroke.color;
         match self.card_color_by {
             ColorBy::Status => card.status.map_or(none, status::color),
-            ColorBy::Pov => card
-                .pov
-                .and_then(|p| self.book.characters.iter().position(|c| c.id == p))
-                .map_or(none, |i| POV_COLORS[i % POV_COLORS.len()]),
+            ColorBy::Pov => card.pov.and_then(|p| pov_color(&self.book, p)).unwrap_or(none),
         }
     }
 
@@ -370,22 +372,7 @@ impl App {
                 ui.close();
             }
             ui.separator();
-            ui.menu_button("Status", |ui| {
-                if let Some(s) = status::status_menu(ui, c.status) {
-                    acts.push(OutlineAction::SetStatus(c.id, s));
-                }
-            });
-            ui.menu_button("Point of view", |ui| {
-                if let Some(pv) = outline_filter::pov_menu(ui, &outline_filter::pov_choices(&self.book), c.pov) {
-                    acts.push(OutlineAction::SetPov(c.id, pv));
-                }
-            });
-            ui.menu_button("Labels", |ui| {
-                let salt = egui::Id::unique(("card_labels", c.id));
-                if let Some(ch) = labels::labels_menu(ui, salt, &self.book.labels(), &c.labels) {
-                    acts.push(OutlineAction::Label(c.id, ch));
-                }
-            });
+            self.section_menus(ui, c.id, acts);
         });
     }
 }
@@ -401,7 +388,7 @@ mod tests {
         let first = b.roots[0].id;
         b.remove(first);
         let pro = b.add_child(None, "Prologue").unwrap();
-        b.set_kind(pro, NodeKind::Matter);
+        b.set_kind(pro, NodeKind::Front);
         let p1 = b.add_child(None, "Part One").unwrap();
         b.set_kind(p1, NodeKind::Part);
         let c1 = b.add_child(Some(p1), "One").unwrap();

@@ -50,25 +50,3 @@ pub(super) fn apply(node: &mut crate::model::Node, all: &[(String, usize)], chan
     }
 }
 
-/// "Labels: flashback, battle" for the header, cut short if long.
-pub(super) fn summary(labels: &[String]) -> String {
-    const MAX: usize = 32;
-    let all = labels.join(", ");
-    if all.chars().count() <= MAX {
-        format!("Labels: {all}")
-    } else {
-        format!("Labels: {}\u{2026}", all.chars().take(MAX - 1).collect::<String>().trim_end())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn summary_is_short() {
-        assert_eq!(summary(&["flashback".into(), "battle".into()]), "Labels: flashback, battle");
-        let long: Vec<String> = ["one", "two", "three", "four", "five", "six", "seven"].map(String::from).to_vec();
-        assert_eq!(summary(&long), "Labels: one, two, three, four, five, si\u{2026}");
-    }
-}

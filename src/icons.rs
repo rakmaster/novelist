@@ -14,6 +14,12 @@ pub enum Icon {
     Copyright,
     Thumbnails,
     History,
+    /// Section status: a flag.
+    Status,
+    /// Point of view: an eye.
+    Pov,
+    /// Labels: a tag.
+    Label,
 }
 
 pub fn paint(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
@@ -88,6 +94,19 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
         Icon::History => {
             p.circle_stroke(at(8.0, 8.0), 6.2 * u, stroke);
             p.add(line(&[(8.0, 4.2), (8.0, 8.0), (10.8, 9.6)]));
+        }
+        Icon::Status => {
+            p.add(line(&[(4.0, 14.5), (4.0, 1.8)]));
+            p.add(line(&[(4.0, 2.5), (12.5, 2.5), (10.2, 5.5), (12.5, 8.5), (4.0, 8.5)]));
+        }
+        Icon::Pov => {
+            p.add(arc(8.0, 13.0, 7.2, 222.0, 318.0));
+            p.add(arc(8.0, 3.0, 7.2, 42.0, 138.0));
+            p.circle_stroke(at(8.0, 8.0), 2.1 * u, stroke);
+        }
+        Icon::Label => {
+            p.add(line(&[(1.8, 3.0), (8.2, 3.0), (14.2, 9.0), (9.0, 14.2), (3.0, 8.2), (1.8, 3.0)]));
+            p.circle_stroke(at(5.4, 6.0), 1.1 * u, stroke);
         }
         Icon::Thumbnails => {
             boxed(1.5, 2.5, 14.5, 13.5, 1.5);
