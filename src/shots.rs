@@ -23,10 +23,11 @@ pub enum Shot {
     Audio,
     History,
     Settings,
+    Focus,
 }
 
 impl Shot {
-    pub const ALL: [Shot; 9] = [
+    pub const ALL: [Shot; 10] = [
         Shot::Edit,
         Shot::Format,
         Shot::FrontMatter,
@@ -36,6 +37,7 @@ impl Shot {
         Shot::Audio,
         Shot::History,
         Shot::Settings,
+        Shot::Focus,
     ];
 
     pub fn file(self) -> &'static str {
@@ -49,6 +51,7 @@ impl Shot {
             Shot::Audio => "audio",
             Shot::History => "history",
             Shot::Settings => "settings",
+            Shot::Focus => "focus",
         }
     }
 }

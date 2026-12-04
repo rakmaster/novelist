@@ -243,6 +243,7 @@ struct FindState {
     status: String,
 }
 
+mod focus;
 mod import_export;
 mod preferences;
 
@@ -351,6 +352,8 @@ pub struct App {
     last_focus: Option<NodeId>,
     /// Text edit that receives toolbar/native-menu formatting commands.
     fmt_focus: Option<egui::Id>,
+    /// Focus mode: only the current section's text, full screen.
+    focus: Option<focus::Focus>,
     pending: Option<Pending>,
     allow_close: bool,
     autosave: autosave::Timer,
@@ -471,6 +474,7 @@ impl App {
             goto: None,
             last_focus: None,
             fmt_focus: None,
+            focus: None,
             pending: None,
             allow_close: false,
             autosave: autosave::Timer::default(),
@@ -535,6 +539,7 @@ impl App {
         self.selected = Some(ids.mills);
         self.spell_open = false;
         self.settings_open = false;
+        self.focus = None;
         self.message.clear();
         match shot {
             Shot::Edit | Shot::Spellcheck => {}
@@ -558,6 +563,7 @@ impl App {
             }
             Shot::History => self.side = Side::History,
             Shot::Settings => self.open_settings(crate::settings::Topic::Editor),
+            Shot::Focus => self.focus = Some(focus::Focus::for_screenshot()),
         }
     }
 
@@ -1924,7 +1930,9 @@ impl App {
 
     // ---------- document area ----------
 
-    fn document_ui(&mut self, ui: &mut egui::Ui, matches: &[Match], fmt: Option<(egui::Id, FormatCmd)>) {
+    /// The selected section: its type, title, synopsis and text. In focus mode
+    /// only the text is shown.
+    fn document_ui(&mut self, ui: &mut egui::Ui, matches: &[Match], fmt: Option<(egui::Id, FormatCmd)>, focus: bool) {
         let App {
             book,
             spell,
@@ -1979,80 +1987,82 @@ impl App {
                     let Some(node) = book.find_mut(id) else { return };
                     let top = ui.cursor().top();
                     let kind = node.kind();
-                    ui.horizontal(|ui| {
-                        let label = match kind {
-                            NodeKind::Chapter => format!("Chapter {}", chapter_nums.get(&id).map_or("", String::as_str)),
-                            NodeKind::Part => "Part divider".to_string(),
-                            NodeKind::Matter => "Front/back matter".to_string(),
-                        };
-                        ui.weak(label);
-                        ui.menu_button(egui::RichText::new("change type").small(), |ui| {
-                            for (label, k) in [
-                                ("Chapter", NodeKind::Chapter),
-                                ("Part (divider, no text)", NodeKind::Part),
-                                ("Front/back matter (unnumbered)", NodeKind::Matter),
-                            ] {
-                                if ui.radio(kind == k, label).clicked() {
-                                    node.kind = Some(k);
-                                    *dirty = true;
-                                    ui.close();
+                    if !focus {
+                        ui.horizontal(|ui| {
+                            let label = match kind {
+                                NodeKind::Chapter => format!("Chapter {}", chapter_nums.get(&id).map_or("", String::as_str)),
+                                NodeKind::Part => "Part divider".to_string(),
+                                NodeKind::Matter => "Front/back matter".to_string(),
+                            };
+                            ui.weak(label);
+                            ui.menu_button(egui::RichText::new("change type").small(), |ui| {
+                                for (label, k) in [
+                                    ("Chapter", NodeKind::Chapter),
+                                    ("Part (divider, no text)", NodeKind::Part),
+                                    ("Front/back matter (unnumbered)", NodeKind::Matter),
+                                ] {
+                                    if ui.radio(kind == k, label).clicked() {
+                                        node.kind = Some(k);
+                                        *dirty = true;
+                                        ui.close();
+                                    }
                                 }
-                            }
+                            });
                         });
-                    });
-                    let font = FontId::new(env.font_size * 1.9, serif_bold.clone());
-                    let rename = title_rename_id(id);
-                    if editor::is_renaming(ui.ctx(), rename) {
-                        new_selected = Some(id);
-                        *fmt_focus = None;
-                        if let editor::Renamed::Done(t) = editor::rename_field(ui, rename, font) {
-                            *dirty |= t != node.title;
-                            node.title = t;
-                        }
-                    } else {
-                        let (text, color) = if node.title.trim().is_empty() {
-                            ("Untitled", ui.visuals().weak_text_color())
-                        } else {
-                            (node.title.as_str(), ui.visuals().text_color())
-                        };
-                        let t = ui
-                            .horizontal(|ui| {
-                                ui.add(
-                                    egui::Label::new(egui::RichText::new(text).font(font).color(color))
-                                        .sense(egui::Sense::click()),
-                                )
-                            })
-                            .inner
-                            .on_hover_text("Double-click to rename");
-                        if t.clicked() {
-                            new_selected = Some(id);
-                        }
-                        if t.double_clicked() {
-                            editor::start_rename(ui.ctx(), rename, &node.title);
-                        }
-                        t.context_menu(|ui| {
-                            if ui.button("Rename").clicked() {
-                                editor::start_rename(ui.ctx(), rename, &node.title);
-                                ui.close();
-                            }
-                        });
-                    }
-
-                    {
-                        ui.label(egui::RichText::new("Synopsis").weak().small());
-                        let s = ui.add(
-                            egui::TextEdit::multiline(&mut node.synopsis)
-                                .id(egui::Id::unique(("syn", id)))
-                                .hint_text("What happens in this section?")
-                                .lock_focus(true)
-                                .desired_rows(3)
-                                .desired_width(f32::INFINITY),
-                        );
-                        if s.has_focus() {
+                        let font = FontId::new(env.font_size * 1.9, serif_bold.clone());
+                        let rename = title_rename_id(id);
+                        if editor::is_renaming(ui.ctx(), rename) {
                             new_selected = Some(id);
                             *fmt_focus = None;
+                            if let editor::Renamed::Done(t) = editor::rename_field(ui, rename, font) {
+                                *dirty |= t != node.title;
+                                node.title = t;
+                            }
+                        } else {
+                            let (text, color) = if node.title.trim().is_empty() {
+                                ("Untitled", ui.visuals().weak_text_color())
+                            } else {
+                                (node.title.as_str(), ui.visuals().text_color())
+                            };
+                            let t = ui
+                                .horizontal(|ui| {
+                                    ui.add(
+                                        egui::Label::new(egui::RichText::new(text).font(font).color(color))
+                                            .sense(egui::Sense::click()),
+                                    )
+                                })
+                                .inner
+                                .on_hover_text("Double-click to rename");
+                            if t.clicked() {
+                                new_selected = Some(id);
+                            }
+                            if t.double_clicked() {
+                                editor::start_rename(ui.ctx(), rename, &node.title);
+                            }
+                            t.context_menu(|ui| {
+                                if ui.button("Rename").clicked() {
+                                    editor::start_rename(ui.ctx(), rename, &node.title);
+                                    ui.close();
+                                }
+                            });
                         }
-                        *dirty |= s.changed();
+
+                        {
+                            ui.label(egui::RichText::new("Synopsis").weak().small());
+                            let s = ui.add(
+                                egui::TextEdit::multiline(&mut node.synopsis)
+                                    .id(egui::Id::unique(("syn", id)))
+                                    .hint_text("What happens in this section?")
+                                    .lock_focus(true)
+                                    .desired_rows(3)
+                                    .desired_width(f32::INFINITY),
+                            );
+                            if s.has_focus() {
+                                new_selected = Some(id);
+                                *fmt_focus = None;
+                            }
+                            *dirty |= s.changed();
+                        }
                     }
                     ui.add_space(6.0);
                     if scroll_request.take_if(|r| *r == id).is_some() {
@@ -2071,7 +2081,7 @@ impl App {
                                 "This part contains text. Move it into a chapter, or change the type.",
                             );
                         }
-                        let rows = 24;
+                        let rows = if focus { 40 } else { 24 };
                         let before = env.last_focus.is_some_and(|f| f == id);
                         *dirty |= editor::body_editor(ui, node, &mut env, rows, fmt_focus);
                         if !before && env.last_focus.is_some_and(|f| f == id) {
@@ -2337,11 +2347,26 @@ impl App {
 
         let writing = (self.side == Side::Text && self.front.is_none()) || self.side == Side::World;
         if writing {
+            let text = self.side == Side::Text;
+            let mut enter_focus = false;
             egui::Panel::top("format_bar").show(ui, |ui| {
-                if let Some(c) = Self::format_bar(ui) {
-                    fmt = Some(c);
-                }
+                ui.horizontal(|ui| {
+                    if let Some(c) = Self::format_bar(ui) {
+                        fmt = Some(c);
+                    }
+                    if text {
+                        ui.with_layout(egui::Layout::right_to_left(Align::Center), |ui| {
+                            enter_focus = ui
+                                .button("Focus")
+                                .on_hover_text("Write with only this section's text on screen (⇧⌘F)")
+                                .clicked();
+                        });
+                    }
+                });
             });
+            if enter_focus {
+                self.toggle_focus(ui.ctx());
+            }
         }
 
         egui::CentralPanel::default().show(ui, |ui| {
@@ -2369,7 +2394,7 @@ impl App {
             match self.side {
                 Side::Text => match self.front {
                     Some(f) => self.front_ui(ui, f),
-                    None => self.document_ui(ui, &matches, fmt),
+                    None => self.document_ui(ui, &matches, fmt, false),
                 },
                 Side::Characters => self.characters_ui(ui),
                 Side::World => self.world_ui(ui, fmt),
@@ -5217,6 +5242,32 @@ mod launcher_style {
     }
 }
 
+impl App {
+    /// Dialogs and floating windows, drawn over whichever view is showing.
+    fn windows(&mut self, ctx: &egui::Context) {
+        if self.spell_open {
+            self.spelling_window(ctx);
+        }
+        if self.import_open {
+            self.import_window(ctx);
+        }
+        if self.audio_help_open {
+            self.audio_help_window(ctx);
+        }
+        self.generate_confirm_window(ctx);
+        if self.settings_open {
+            self.settings_window(ctx);
+        }
+        if self.pdf_open {
+            self.pdf_window(ctx);
+        }
+        self.confirm_window(ctx);
+        if self.goto.is_some() || self.scroll_request.is_some() {
+            ctx.request_repaint();
+        }
+    }
+}
+
 impl eframe::App for App {
     /// In screenshot mode, keep the real pointer out so nothing is hovered,
     /// and feed in the right-click that opens the spelling menu.
@@ -5261,7 +5312,7 @@ impl eframe::App for App {
                 self.native_menu = Some(NativeMenu::new());
             }
             let menu = self.native_menu.as_ref().unwrap();
-            menu.sync(self.spell_on, self.grammar_on, !self.undo.is_empty());
+            menu.sync(self.spell_on, self.grammar_on, self.focus.is_some(), !self.undo.is_empty());
             for action in menu.poll() {
                 match action {
                     MenuAction::New => self.request(&ctx, Pending::New),
@@ -5297,6 +5348,7 @@ impl eframe::App for App {
                     MenuAction::CheckSpelling => self.spell_open = true,
                     MenuAction::ToggleSpell => self.spell_on = !self.spell_on,
                     MenuAction::ToggleGrammar => self.grammar_on = !self.grammar_on,
+                    MenuAction::FocusMode => self.toggle_focus(&ctx),
                     MenuAction::Settings => self.settings_open = true,
                     MenuAction::Format(cmd) => fmt = Some(cmd),
                     MenuAction::CleanSpacing => {
@@ -5323,6 +5375,11 @@ impl eframe::App for App {
         }
         if key(Key::N) {
             self.request(&ctx, Pending::New);
+        }
+        if ctx.input_mut(|i| {
+            i.consume_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, Key::F))
+        }) {
+            self.toggle_focus(&ctx);
         }
         if key(Key::F) {
             self.find.open = true;
@@ -5361,6 +5418,13 @@ impl eframe::App for App {
         if title != self.last_title {
             ctx.send_viewport_cmd(egui::ViewportCommand::Title(title.clone()));
             self.last_title = title;
+        }
+
+        if self.focus.is_some() {
+            self.sync_spell_names();
+            self.focus_ui(ui, fmt);
+            self.windows(&ctx);
+            return;
         }
 
         // Menu bar (macOS uses the native menu instead)
@@ -5465,6 +5529,12 @@ impl eframe::App for App {
                     ui.checkbox(&mut self.spell_on, "Underline misspelled words");
                     ui.checkbox(&mut self.grammar_on, "Underline grammar problems");
                 });
+                ui.menu_button("View", |ui| {
+                    if ui.button("Focus mode (Ctrl+Shift+F)").clicked() {
+                        self.toggle_focus(ui.ctx());
+                        ui.close();
+                    }
+                });
                 #[cfg(not(target_os = "macos"))]
                 if ui.button("Settings…").clicked() {
                     self.settings_open = true;
@@ -5493,25 +5563,7 @@ impl eframe::App for App {
             Tab::Format => self.format_tab(ui),
         }
 
-        if self.spell_open {
-            self.spelling_window(&ctx);
-        }
-        if self.import_open {
-            self.import_window(&ctx);
-        }
-        if self.audio_help_open {
-            self.audio_help_window(&ctx);
-        }
-        self.generate_confirm_window(&ctx);
-        if self.settings_open {
-            self.settings_window(&ctx);
-        }
-        if self.pdf_open {
-            self.pdf_window(&ctx);
-        }
-        self.confirm_window(&ctx);
-        if self.goto.is_some() || self.scroll_request.is_some() {
-            ctx.request_repaint();
-        }
+        self.windows(&ctx);
     }
+
 }
