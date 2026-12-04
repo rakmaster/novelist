@@ -12,6 +12,16 @@ below when it changes.
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-04
+
+### Added
+
+- **Book length target.** Click the word count in the status bar to set an optional target for the book. The status bar then shows how far along it is, for example "42,000 words · 52% of 80,000". It's off until you set one, and Remove target in the same place turns it off again. There are no streaks, reminders or "behind" warnings.
+
+### Changed
+
+- **Book format version 3.** The target is saved in the book. A book saved by this version and opened in an older Wordmill opens without its file path, so Save there asks for a new file instead of dropping the target.
+
 ## [0.5.1] - 2026-12-04
 
 ### Added
@@ -197,7 +207,8 @@ The original app, as Novelist. Not tagged.
 - Book-wide find and replace.
 - Markdown and plain-text import and export.
 
-[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.5.2...HEAD
+[0.5.2]: https://github.com/rakmaster/wordmill/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/rakmaster/wordmill/compare/v0.4.5...v0.5.1
 [0.4.5]: https://github.com/rakmaster/wordmill/compare/v0.4.4...v0.4.5
 [0.4.4]: https://github.com/rakmaster/wordmill/compare/v0.4.3...v0.4.4

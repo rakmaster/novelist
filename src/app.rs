@@ -2163,11 +2163,28 @@ impl App {
         }
     }
 
-    fn status_bar(&self, ui: &mut egui::Ui) {
+    fn status_bar(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             let words = self.book.total_word_count();
-            ui.label(format!("{} words", fmt_thousands(words)))
-                .on_hover_text("Words in your sections. The cover, title page and copyright page aren't counted.");
+            let count = match self.book.goals.percent(words) {
+                Some(pct) => format!(
+                    "{} words · {} of {}",
+                    fmt_thousands(words),
+                    if pct == 0 && words > 0 { "under 1%".to_string() } else { format!("{pct}%") },
+                    fmt_thousands(self.book.goals.target_words.unwrap_or(0) as usize)
+                ),
+                None => format!("{} words", fmt_thousands(words)),
+            };
+            let resp = ui
+                .add(egui::Label::new(count).sense(Sense::click()))
+                .on_hover_text(
+                    "Words in your sections. The cover, title page and copyright page aren't counted. \
+                     Click to set a length target for the book.",
+                );
+            egui::Popup::from_toggle_button_response(&resp)
+                .align(egui::RectAlign::TOP_START)
+                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                .show(|ui| self.target_ui(ui));
             ui.label(format!("about {} pages", fmt_thousands(pages::estimated_pages(words))))
                 .on_hover_text(format!(
                     "The usual estimate of {} words a page, so it doesn't change with screen size. \
@@ -2191,6 +2208,44 @@ impl App {
                 ui.weak(&self.message);
             }
         });
+    }
+
+    /// The book-length target, from clicking the word count. Optional and
+    /// off by default; it only ever shows how far the book has come.
+    fn target_ui(&mut self, ui: &mut egui::Ui) {
+        ui.set_width(260.0);
+        ui.label(egui::RichText::new("Book length target").strong());
+        ui.weak("Optional. Shows how far along the book is, next to the word count. Many novels run 70,000 to 100,000 words.");
+        ui.add_space(6.0);
+        let id = egui::Id::unique("target_words_input");
+        let mut text = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_else(|| {
+            self.book.goals.target_words.map(|t| fmt_thousands(t as usize)).unwrap_or_default()
+        });
+        let parsed: Option<u32> = text.chars().filter(char::is_ascii_digit).collect::<String>().parse().ok().filter(|n| *n > 0);
+        let mut set = false;
+        ui.horizontal(|ui| {
+            let r = ui.add(egui::TextEdit::singleline(&mut text).hint_text("80,000").desired_width(110.0));
+            ui.label("words");
+            set = r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+        });
+        ui.data_mut(|d| d.insert_temp(id, text.clone()));
+        ui.horizontal(|ui| {
+            set |= ui.add_enabled(parsed.is_some(), egui::Button::new("Set target")).clicked();
+            if self.book.goals.target_words.is_some() && ui.button("Remove target").clicked() {
+                self.book.goals.target_words = None;
+                self.dirty = true;
+                ui.data_mut(|d| d.remove::<String>(id));
+                ui.close();
+            }
+        });
+        if set && let Some(n) = parsed {
+            if self.book.goals.target_words != Some(n) {
+                self.book.goals.target_words = Some(n);
+                self.dirty = true;
+            }
+            ui.data_mut(|d| d.remove::<String>(id));
+            ui.close();
+        }
     }
 
     /// Icons for Text, Characters, Background and Audio setup. Each name
