@@ -14,6 +14,7 @@ Grouped by where they live in the app. Each release's details are in [CHANGELOG.
 - **Spelling** — an offline dictionary that already knows your character and place names, with right-click suggestions, ignore, add to dictionary, and possessives (`Ragman's`, `Ragmans'`).
 - **Grammar** — offline grammar and punctuation checking with [Harper](https://writewithharper.com), underlined in blue. Right-click for fixes, ignore an issue, or turn a check off. Tuned for fiction: style advice and checks that trip over dialogue are left out, and names are never flagged.
 - **Focus mode** — the current section alone, full screen, with its title and synopsis pinned at the top: no outline, rail, toolbars or status bar. ⇧⌘F or View → Focus mode goes in and out, and Esc also leaves.
+- **Book length target** — optional. Click the word count in the status bar to set one, and it shows how far along the book is (“42,000 words · 52% of 80,000”). Off until you set it, with no streaks or nagging.
 - **Find & Replace** — book-wide, with highlighted matches and a jump to each section.
 - **Counts** — words and estimated pages (250 words a page) in the status bar, leaving out the front matter.
 

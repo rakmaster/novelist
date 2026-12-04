@@ -487,7 +487,26 @@ pub enum DropPos {
 /// The `.novel` format this build writes. Bump it whenever a release adds
 /// data an older Wordmill would drop on save.
 /// 1: everything before audio text. 2: audio rules, rewrites, section speech.
-pub const FORMAT_VERSION: u32 = 2;
+/// 3: the book-length target.
+pub const FORMAT_VERSION: u32 = 3;
+
+/// Optional writing goals for a book. Each is off until the author sets it,
+/// and they only ever describe what has been written, never what hasn't.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Goals {
+    /// How long the author means the book to be, in words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_words: Option<u32>,
+}
+
+impl Goals {
+    /// How far `words` is toward the target, as a whole percentage. It keeps
+    /// counting past 100.
+    pub fn percent(&self, words: usize) -> Option<u32> {
+        let target = self.target_words.filter(|t| *t > 0)?;
+        Some((words as u64 * 100 / target as u64).min(u32::MAX as u64) as u32)
+    }
+}
 
 fn format_v1() -> u32 {
     1
@@ -518,6 +537,8 @@ pub struct Book {
     pub front: FrontMatter,
     #[serde(default)]
     pub style: BookStyle,
+    #[serde(default)]
+    pub goals: Goals,
     next_id: NodeId,
 }
 
@@ -535,6 +556,7 @@ impl Default for Book {
             audio: AudioSettings::default(),
             front: FrontMatter::default(),
             style: BookStyle::default(),
+            goals: Goals::default(),
             next_id: 1,
         };
         book.add_child(None, "Chapter 1");
@@ -1240,6 +1262,29 @@ mod tests {
         assert!(b.front.fiction_notice);
         assert!(b.front.cover.is_none());
         assert_eq!(b.style, BookStyle::default());
+    }
+
+    #[test]
+    fn length_target_progress() {
+        let mut g = Goals::default();
+        assert_eq!(g.percent(40_000), None, "off unless set");
+        g.target_words = Some(80_000);
+        assert_eq!(g.percent(0), Some(0));
+        assert_eq!(g.percent(40_000), Some(50));
+        assert_eq!(g.percent(79_999), Some(99));
+        assert_eq!(g.percent(96_000), Some(120), "keeps counting past the target");
+        g.target_words = Some(0);
+        assert_eq!(g.percent(10), None);
+    }
+
+    #[test]
+    fn length_target_is_saved_only_when_set() {
+        let mut b = Book::default();
+        let json = serde_json::to_string(&b).unwrap();
+        assert!(!json.contains("target_words"));
+        b.goals.target_words = Some(90_000);
+        let (back, _) = parse_book(&serde_json::to_string(&b).unwrap()).unwrap();
+        assert_eq!(back.goals.target_words, Some(90_000));
     }
 
     #[test]
