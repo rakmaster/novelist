@@ -182,17 +182,6 @@ pub(super) fn appearing_menu(
     out
 }
 
-/// Short text for the header button: "Sancho, The Inn" or "Sancho +2".
-pub(super) fn appearing_summary(people: &[(NodeId, String)], places: &[(NodeId, String)], ids: &[NodeId]) -> Option<String> {
-    let name = |id: &NodeId| people.iter().chain(places).find(|(i, _)| i == id).map(|(_, n)| n.as_str());
-    let names: Vec<&str> = ids.iter().filter_map(name).collect();
-    match names.len() {
-        0 => None,
-        1 | 2 => Some(names.join(", ")),
-        n => Some(format!("{} +{}", names[0], n - 1)),
-    }
-}
-
 /// Runs of at least this many sections without a character, between their
 /// first and last appearance, are drawn on the map as a gap.
 const GAP: usize = 5;
@@ -388,15 +377,4 @@ mod tests {
         assert!(gaps(&[t, f, f, f, f, f, f]).is_empty());
     }
 
-    #[test]
-    fn summary_of_who_is_here() {
-        let mut b = Book::default();
-        let a = b.add_character("Sancho");
-        let c = b.add_character("Dulcinea");
-        let inn = b.add_world_entry("Place", "The Inn");
-        let (people, places) = cast(&b);
-        assert_eq!(appearing_summary(&people, &places, &[]), None);
-        assert_eq!(appearing_summary(&people, &places, &[a, inn]).as_deref(), Some("Sancho, The Inn"));
-        assert_eq!(appearing_summary(&people, &places, &[a, c, inn]).as_deref(), Some("Sancho +2"));
-    }
 }

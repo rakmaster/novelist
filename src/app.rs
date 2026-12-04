@@ -267,6 +267,7 @@ mod cards;
 mod notes;
 mod bible;
 mod checks;
+mod header;
 use outline_filter::Filter;
 mod import_export;
 mod preferences;
@@ -1758,7 +1759,7 @@ impl App {
                     if on {
                         ui.painter().rect_filled(rect, 3.0, v.selection.bg_fill);
                     } else if resp.hovered() {
-                        ui.painter().rect_filled(rect, 3.0, v.widgets.hovered.weak_bg_fill);
+                        ui.painter().rect_filled(rect, 3.0, v.widgets.hovered.bg_fill);
                     }
                     let color = if on { v.selection.stroke.color } else { v.text_color() };
                     let icon = match f {
@@ -1803,7 +1804,7 @@ impl App {
                 } else if is_sel {
                     ui.painter().rect_filled(rect, 3.0, visuals.selection.bg_fill);
                 } else if resp.hovered() && dragged.is_none() {
-                    ui.painter().rect_filled(rect, 3.0, visuals.widgets.hovered.weak_bg_fill);
+                    ui.painter().rect_filled(rect, 3.0, visuals.widgets.hovered.bg_fill);
                 }
                 // Grip on the right edge of the hovered row: the usual sign
                 // that a row can be picked up and moved.
@@ -1994,35 +1995,9 @@ impl App {
                         ui.close();
                     }
                     ui.separator();
-                    ui.menu_button("Status", |ui| {
-                        if let Some(s) = status::status_menu(ui, row.status) {
-                            acts.push(OutlineAction::SetStatus(row.id, s));
-                        }
-                    });
-                    ui.menu_button("Point of view", |ui| {
-                        if let Some(p) = outline_filter::pov_menu(ui, &outline_filter::pov_choices(&self.book), row.pov) {
-                            acts.push(OutlineAction::SetPov(row.id, p));
-                        }
-                    });
-                    ui.menu_button("Labels", |ui| {
-                        let salt = egui::Id::unique(("outline_labels", row.id));
-                        if let Some(c) = labels::labels_menu(ui, salt, &self.book.labels(), &row.labels) {
-                            acts.push(OutlineAction::Label(row.id, c));
-                        }
-                    });
-                    ui.menu_button("Who\u{2019}s here", |ui| {
-                        let (people, places) = bible::cast(&self.book);
-                        let current = self.book.find(row.id).map(|n| n.appearing.clone()).unwrap_or_default();
-                        if let Some((who, on)) = bible::appearing_menu(ui, &people, &places, &current) {
-                            acts.push(OutlineAction::Appearing(row.id, who, on));
-                        }
-                    });
+                    self.section_menus(ui, row.id, &mut acts);
                     ui.menu_button("Section type", |ui| {
-                        for (label, kind) in [
-                            ("Chapter", NodeKind::Chapter),
-                            ("Part (divider, no text)", NodeKind::Part),
-                            ("Front/back matter (unnumbered)", NodeKind::Matter),
-                        ] {
+                        for (kind, label) in NodeKind::CHOICES {
                             if ui.radio(row.kind == kind, label).clicked() {
                                 acts.push(OutlineAction::SetKind(row.id, kind));
                                 ui.close();
@@ -2105,7 +2080,6 @@ impl App {
             manuscript: *manuscript_format,
             last_focus,
         };
-        let chapter_nums = book.chapter_numbers();
         let povs = outline_filter::pov_choices(book);
         let all_labels = book.labels();
         let (people, places) = bible::cast(book);
@@ -2116,85 +2090,14 @@ impl App {
             ui.vertical_centered(|ui| {
                 ui.set_max_width(ui.available_width().min(780.0));
                 {
+                    let pov_color = book.find(id).and_then(|n| n.pov).and_then(|p| cards::pov_color(book, p));
                     let Some(node) = book.find_mut(id) else { return };
                     let top = ui.cursor().top();
                     let kind = node.kind();
                     if !focus {
-                        ui.horizontal(|ui| {
-                            let label = match kind {
-                                NodeKind::Chapter => format!("Chapter {}", chapter_nums.get(&id).map_or("", String::as_str)),
-                                NodeKind::Part => "Part divider".to_string(),
-                                NodeKind::Matter => "Front/back matter".to_string(),
-                            };
-                            ui.weak(label);
-                            ui.menu_button(egui::RichText::new("change type").small(), |ui| {
-                                for (label, k) in [
-                                    ("Chapter", NodeKind::Chapter),
-                                    ("Part (divider, no text)", NodeKind::Part),
-                                    ("Front/back matter (unnumbered)", NodeKind::Matter),
-                                ] {
-                                    if ui.radio(kind == k, label).clicked() {
-                                        node.kind = Some(k);
-                                        *dirty = true;
-                                        ui.close();
-                                    }
-                                }
-                            });
-                            let status_text = match node.status {
-                                Some(s) => egui::RichText::new(s.label()).small().color(status::color(s)),
-                                None => egui::RichText::new("set status").small(),
-                            };
-                            ui.menu_button(status_text, |ui| {
-                                if let Some(s) = status::status_menu(ui, node.status) {
-                                    node.status = s;
-                                    *dirty = true;
-                                }
-                            })
-                            .response
-                            .on_hover_text("Where this section is: Draft, Revised or Done");
-                            let pov_name = node.pov.and_then(|p| povs.iter().find(|(id, _)| *id == p)).map(|(_, n)| n.as_str());
-                            let pov_text = match pov_name {
-                                Some(n) => egui::RichText::new(format!("POV: {n}")).small(),
-                                None => egui::RichText::new("set POV").small(),
-                            };
-                            ui.menu_button(pov_text, |ui| {
-                                if let Some(p) = outline_filter::pov_menu(ui, &povs, node.pov) {
-                                    node.pov = p;
-                                    *dirty = true;
-                                }
-                            })
-                            .response
-                            .on_hover_text("Whose point of view this section is told from");
-                            let labels_text = if node.labels.is_empty() {
-                                egui::RichText::new("add labels").small()
-                            } else {
-                                egui::RichText::new(labels::summary(&node.labels)).small()
-                            };
-                            ui.menu_button(labels_text, |ui| {
-                                let salt = egui::Id::unique(("header_labels", id));
-                                if let Some(c) = labels::labels_menu(ui, salt, &all_labels, &node.labels) {
-                                    *dirty |= labels::apply(node, &all_labels, c);
-                                }
-                            })
-                            .response
-                            .on_hover_text("Words of your own for this section, to filter the outline by");
-                            let here_text = match bible::appearing_summary(&people, &places, &node.appearing) {
-                                Some(s) => egui::RichText::new(s).small(),
-                                None => egui::RichText::new("who\u{2019}s here").small(),
-                            };
-                            ui.menu_button(here_text, |ui| {
-                                if let Some((who, on)) = bible::appearing_menu(ui, &people, &places, &node.appearing) {
-                                    if on {
-                                        node.appearing.push(who);
-                                    } else {
-                                        node.appearing.retain(|a| *a != who);
-                                    }
-                                    *dirty = true;
-                                }
-                            })
-                            .response
-                            .on_hover_text("Characters and places in this section, even where the text doesn\u{2019}t name them");
-                        });
+                        let choices =
+                            header::Choices { povs: &povs, labels: &all_labels, people: &people, places: &places, pov_color };
+                        *dirty |= header::header_row(ui, node, &choices);
                         let font = FontId::new(env.font_size * 1.9, serif_bold.clone());
                         let rename = title_rename_id(id);
                         if editor::is_renaming(ui.ctx(), rename) {
@@ -2331,7 +2234,7 @@ impl App {
                 );
                 ui.painter().rect_filled(gap, 0.0, v.panel_fill);
             } else if resp.hovered() {
-                ui.painter().rect_filled(rect.shrink2(vec2(2.0, 3.0)), 5.0, v.widgets.hovered.weak_bg_fill);
+                ui.painter().rect_filled(rect.shrink2(vec2(2.0, 3.0)), 5.0, v.widgets.hovered.bg_fill);
             }
             ui.painter().galley(rect.center() - galley.size() / 2.0, galley, v.text_color());
             if resp.clicked() {
@@ -2422,7 +2325,7 @@ impl App {
                 if on {
                     ui.painter().rect_filled(rect, 7.0, accent.gamma_multiply(0.15));
                 } else if resp.hovered() {
-                    ui.painter().rect_filled(rect, 7.0, v.widgets.hovered.weak_bg_fill);
+                    ui.painter().rect_filled(rect, 7.0, v.widgets.hovered.bg_fill);
                 }
                 let color = if on { accent } else { v.text_color() };
                 let icon = match side {
@@ -2467,9 +2370,22 @@ impl App {
             ui.spacing_mut().item_spacing.x = 4.0;
             ui.add_space(2.0);
             for (label, cmd, hover) in [
-                (egui::RichText::new("B").strong(), FormatCmd::Bold, "Bold (Cmd/Ctrl+B)"),
-                (egui::RichText::new("I").italics(), FormatCmd::Italic, "Italic (Cmd/Ctrl+I)"),
-                (egui::RichText::new("U").underline(), FormatCmd::Underline, "Underline (Cmd/Ctrl+U)"),
+                // In the book's serif, so B is really bold (the interface font has no bold).
+                (
+                    egui::RichText::new("B").font(FontId::new(15.0, FontFamily::Name(editor::SERIF_BOLD.into()))),
+                    FormatCmd::Bold,
+                    "Bold (Cmd/Ctrl+B)",
+                ),
+                (
+                    egui::RichText::new("I").font(FontId::new(15.0, FontFamily::Name(editor::SERIF.into()))).italics(),
+                    FormatCmd::Italic,
+                    "Italic (Cmd/Ctrl+I)",
+                ),
+                (
+                    egui::RichText::new("U").font(FontId::new(15.0, FontFamily::Name(editor::SERIF.into()))).underline(),
+                    FormatCmd::Underline,
+                    "Underline (Cmd/Ctrl+U)",
+                ),
             ] {
                 if ui
                     .add(egui::Button::new(label).min_size(vec2(30.0, 24.0)))
@@ -3373,7 +3289,7 @@ impl App {
                     if on {
                         ui.painter().rect_filled(rect, 5.0, accent.gamma_multiply(0.15));
                     } else if resp.hovered() {
-                        ui.painter().rect_filled(rect, 5.0, v.widgets.hovered.weak_bg_fill);
+                        ui.painter().rect_filled(rect, 5.0, v.widgets.hovered.bg_fill);
                     }
                     let color = if on { accent } else { v.text_color() };
                     icons::paint(ui.painter(), rect.shrink(4.0), Icon::Thumbnails, color);

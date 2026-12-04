@@ -12,6 +12,18 @@ below when it changes.
 
 ## [Unreleased]
 
+## [0.6.9] - 2026-12-04
+
+### Changed
+
+- **The row above a section's title.** The type comes first, without a number: **Chapter**, **Part**, **Front matter** or **Back matter**, or **Set Type** while Wordmill is only guessing from the title. Status, point of view, labels and who's here are now icon buttons (a flag, an eye, a tag and two people) that open the same menus as before. To their right, one line sums it all up, for example "Chapter - Status: Done - POV: Sancho Panza - Labels: 2 - Here: 3", with **None** for anything not set. Hover it for the label names and who's here. Chapter numbers are still shown in the outline, the Format tab and the exports.
+- **Front matter and Back matter.** The old "Front/back matter" type is now two: **Front matter** for a foreword, prelude or prologue, and **Back matter** for an epilogue, afterword or acknowledgements. Neither is numbered. In books from earlier versions, a section set to the old type becomes Front matter if it comes before the first chapter and Back matter if it comes after. Sections whose type is guessed from the title follow the title: an Epilogue, Afterword or Acknowledgements is Back matter. EPUB marks these sections as front matter or back matter.
+- **Buttons.** Every button is now a light, see-through amber, like the **Note** button, instead of white. Status and point-of-view buttons above the text take a light wash of their colour when set.
+- **Bold, italic and underline buttons** are drawn in the book's serif, so **B** is actually bold.
+- **Who's here on cards.** A card's right-click menu now has **Who's here**, the same as the outline's.
+- **Book format version 11.** Front matter and back matter are saved separately. A book saved by this version and opened in an older Wordmill opens without its file path, so Save there asks for a new file.
+- Tidied the code from the 0.6 releases: the row above the title has its own module, the outline and cards share one set of section menus, and helpers that were no longer used are gone. Added tests that open books saved by each 0.6 release, and a speed check for story checks, notes and word counts on a 120,000-word book.
+
 ## [0.6.8] - 2026-12-04
 
 ### Added
@@ -333,7 +345,8 @@ The original app, as Novelist. Not tagged.
 - Book-wide find and replace.
 - Markdown and plain-text import and export.
 
-[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.6.8...HEAD
+[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.6.9...HEAD
+[0.6.9]: https://github.com/rakmaster/wordmill/compare/v0.6.8...v0.6.9
 [0.6.8]: https://github.com/rakmaster/wordmill/compare/v0.6.7...v0.6.8
 [0.6.7]: https://github.com/rakmaster/wordmill/compare/v0.6.6...v0.6.7
 [0.6.6]: https://github.com/rakmaster/wordmill/compare/v0.6.5...v0.6.6

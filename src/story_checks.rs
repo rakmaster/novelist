@@ -463,4 +463,41 @@ mod tests {
         assert_eq!(number(&["fifty"]), Some((50, 1)));
         assert_eq!(number(&["fish"]), None);
     }
+
+    /// A long book: 30 chapters of 4,000 words, three characters with facts.
+    /// `cargo test --release story_checks::tests::speed -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn speed() {
+        let mut b = Book::default();
+        let sentence = "Mara looked out at the grey sea while Sancho counted the coins and Tomas slept. ";
+        let chapter = sentence.repeat(4000 / 15) + "[[check this]] Sanco waited.";
+        for i in 0..30 {
+            let id = b.add_child(None, &format!("Ch {i}")).unwrap();
+            b.find_mut(id).unwrap().body = chapter.clone();
+        }
+        for name in ["Mara", "Sancho", "Tomas"] {
+            let id = b.add_character(name);
+            b.find_character_mut(id).unwrap().facts.push(Fact { key: "eyes".into(), value: "grey".into() });
+        }
+        let spell = SpellChecker::new(&[]);
+        let t = std::time::Instant::now();
+        let m = mentions(&b);
+        let found_mentions = t.elapsed();
+        let t = std::time::Instant::now();
+        let found = check(&b, Some(&spell), &m);
+        println!(
+            "120,000 words: mentions {found_mentions:?}, story checks {:?} ({} findings)",
+            t.elapsed(),
+            found.len()
+        );
+        let t = std::time::Instant::now();
+        for (id, _, _) in b.flatten() {
+            let _ = format::notes(&b.find(id).unwrap().body);
+        }
+        println!("notes in every section: {:?}", t.elapsed());
+        let t = std::time::Instant::now();
+        let _ = b.total_word_count();
+        println!("word count without notes: {:?}", t.elapsed());
+    }
 }

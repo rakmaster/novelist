@@ -438,7 +438,7 @@ mod tests {
         assert_eq!(book.title, "Notes");
         assert_eq!(
             outline(&book),
-            vec![("Prologue".into(), NodeKind::Matter, 0), ("Chapter One".into(), NodeKind::Chapter, 0)]
+            vec![("Prologue".into(), NodeKind::Front, 0), ("Chapter One".into(), NodeKind::Chapter, 0)]
         );
         assert_eq!(
             book.roots[0].body,

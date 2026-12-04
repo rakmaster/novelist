@@ -337,7 +337,7 @@ mod tests {
         book.author = "Ana de Cervantes".into();
         book.front = FrontMatter { subtitle: "A Novel".into(), ..FrontMatter::default() };
         book.roots = vec![
-            node(1, "Prelude", "Before it all.", NodeKind::Matter, vec![]),
+            node(1, "Prelude", "Before it all.", NodeKind::Front, vec![]),
             node(
                 2,
                 "Part One",

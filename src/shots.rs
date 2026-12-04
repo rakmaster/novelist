@@ -185,7 +185,7 @@ pub fn sample_book() -> (Book, SampleIds) {
         n.synopsis = synopsis.into();
         id
     };
-    section(&mut b, None, "Prologue", NodeKind::Matter, PROLOGUE, "The gentleman of La Mancha and his books.");
+    section(&mut b, None, "Prologue", NodeKind::Front, PROLOGUE, "The gentleman of La Mancha and his books.");
     let one = section(&mut b, None, "Part One: The Road", NodeKind::Part, "", "The first sally.");
     section(&mut b, Some(one), "The Knight Rides Out", NodeKind::Chapter, RIDES_OUT, "He arms himself and takes a squire.");
     let mills = section(

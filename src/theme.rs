@@ -3,7 +3,8 @@
 //! uses Wordmill's own colours, the ones on wordmill.app: warm paper panels,
 //! ink text and a rust accent in light mode, and warm charcoal in dark mode.
 //! The page you write on is white in light mode. The manuscript text keeps its
-//! own serif fonts.
+//! own serif fonts. Buttons are a light, see-through amber, like a sticky
+//! note held up to the light.
 
 use eframe::egui::{
     self, Color32, CornerRadius, FontFamily, FontId, Margin, Stroke, TextStyle, Theme, Vec2,
@@ -25,6 +26,10 @@ struct Palette {
     control_active: Color32,
     separator: Color32,
     control_border: Color32,
+    /// Button face at rest, hover and pressed: amber.
+    button: Color32,
+    button_hover: Color32,
+    button_active: Color32,
     label: Color32,
     secondary_label: Color32,
     accent: Color32,
@@ -45,6 +50,9 @@ const LIGHT: Palette = Palette {
     control_hover: rgb(0xF0E8D8),
     control_active: rgb(0xE9DFCB),
     separator: rgb(0xDDD2BE),
+    button: rgb(0xF7EBC6),
+    button_hover: rgb(0xF3E2B0),
+    button_active: rgb(0xEDD79A),
     control_border: rgb(0xCDBFA8),
     label: rgb(0x2B2622),
     secondary_label: rgb(0x6E645A),
@@ -62,6 +70,9 @@ const DARK: Palette = Palette {
     control_hover: rgb(0x463F39),
     control_active: rgb(0x564D46),
     separator: rgb(0x3D3631),
+    button: rgb(0x4A3F24),
+    button_hover: rgb(0x56492A),
+    button_active: rgb(0x635432),
     control_border: rgb(0x5A514A),
     label: rgb(0xF4EEE2),
     secondary_label: rgb(0xA89D90),
@@ -71,10 +82,12 @@ const DARK: Palette = Palette {
     dark: true,
 };
 
-fn widget(fill: Color32, border: Color32, fg: Color32) -> WidgetVisuals {
+/// `fill` is for checkboxes, sliders and scroll bars; `button` is the face
+/// of buttons, menus and pop-up lists.
+fn widget(fill: Color32, button: Color32, border: Color32, fg: Color32) -> WidgetVisuals {
     WidgetVisuals {
         bg_fill: fill,
-        weak_bg_fill: fill,
+        weak_bg_fill: button,
         bg_stroke: Stroke::new(1.0, border),
         corner_radius: CornerRadius::same(RADIUS),
         fg_stroke: Stroke::new(1.0, fg),
@@ -123,10 +136,11 @@ fn visuals(p: &Palette) -> egui::Visuals {
             fg_stroke: Stroke::new(1.0, p.label),
             expansion: 0.0,
         },
-        inactive: widget(p.control, p.control_border, p.label),
-        hovered: widget(p.control_hover, p.control_border, p.label),
-        active: widget(p.control_active, p.accent, p.label),
-        open: widget(p.control_active, p.control_border, p.label),
+        inactive: widget(p.control, p.button, p.control_border, p.label),
+        hovered: widget(p.control_hover, p.button_hover, p.control_border, p.label),
+        active: widget(p.control_active, p.button_active, p.accent, p.label),
+        // Also the title bar of windows, which stays neutral.
+        open: widget(p.control_active, p.control_active, p.control_border, p.label),
     };
     v.widgets.hovered.bg_stroke = Stroke::new(1.0, p.accent.gamma_multiply(0.6));
     v

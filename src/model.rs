@@ -4,14 +4,39 @@ use std::collections::{BTreeMap, HashMap};
 pub type NodeId = u64;
 
 /// What an outline item is. A `Part` only divides the book (title and
-/// synopsis, no text); `Matter` is an unnumbered front/back section such as a
-/// Prelude or Epilogue; everything else is a `Chapter`.
+/// synopsis, no text); `Front` and `Back` matter are unnumbered sections
+/// before and after the story; everything else is a `Chapter`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum NodeKind {
     #[default]
     Chapter,
     Part,
-    Matter,
+    /// Unnumbered, before the story: a foreword, prelude or prologue.
+    /// Books saved before format 11 stored all such sections as "Matter";
+    /// `parse_book` turns those after the first chapter into `Back`.
+    #[serde(alias = "Matter")]
+    Front,
+    /// Unnumbered, after the story: an epilogue, afterword or acknowledgements.
+    Back,
+}
+
+impl NodeKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            NodeKind::Chapter => "Chapter",
+            NodeKind::Part => "Part",
+            NodeKind::Front => "Front matter",
+            NodeKind::Back => "Back matter",
+        }
+    }
+
+    /// Every kind with a description, for the menus that set it.
+    pub const CHOICES: [(NodeKind, &'static str); 4] = [
+        (NodeKind::Chapter, "Chapter"),
+        (NodeKind::Part, "Part (divider, no text)"),
+        (NodeKind::Front, "Front matter (foreword, prologue\u{2026}, unnumbered)"),
+        (NodeKind::Back, "Back matter (epilogue, afterword\u{2026}, unnumbered)"),
+    ];
 }
 
 fn is_number_word(w: &str) -> bool {
@@ -29,8 +54,8 @@ fn infer_kind(title: &str) -> NodeKind {
     let first = words.next().unwrap_or("").to_lowercase();
     match first.as_str() {
         "part" if words.next().is_some_and(is_number_word) => NodeKind::Part,
-        "prelude" | "prologue" | "epilogue" | "interlude" | "foreword" | "preface" | "afterword"
-        | "introduction" | "acknowledgments" | "acknowledgements" | "dedication" => NodeKind::Matter,
+        "prelude" | "prologue" | "interlude" | "foreword" | "preface" | "introduction" | "dedication" => NodeKind::Front,
+        "epilogue" | "afterword" | "acknowledgments" | "acknowledgements" => NodeKind::Back,
         _ => NodeKind::Chapter,
     }
 }
@@ -571,7 +596,7 @@ pub enum DropPos {
 /// 1: everything before audio text. 2: audio rules, rewrites, section speech.
 /// 3: the book-length target. 4: the writing log. 5: the target date.
 /// 6: section status. 7: section point of view. 8: section labels.
-pub const FORMAT_VERSION: u32 = 10;
+pub const FORMAT_VERSION: u32 = 11;
 
 /// Optional writing goals for a book. Each is off until the author sets it,
 /// and they only ever describe what has been written, never what hasn't.
@@ -710,8 +735,11 @@ impl Default for Book {
 /// Parse a `.novel` file. The flag is true when the file was written by a
 /// newer Wordmill, so saving over it could drop data this build doesn't know.
 pub fn parse_book(json: &str) -> Result<(Book, bool), String> {
-    let book: Book = serde_json::from_str(json).map_err(|e| e.to_string())?;
+    let mut book: Book = serde_json::from_str(json).map_err(|e| e.to_string())?;
     let newer = book.format_version > FORMAT_VERSION;
+    if book.format_version < 11 {
+        book.split_matter();
+    }
     Ok((book, newer))
 }
 
@@ -948,6 +976,24 @@ impl Book {
             }
         }
         clear(&mut self.roots, id);
+    }
+
+    /// Books before format 11 had one "Matter" kind for every unnumbered
+    /// section. It reads as `Front`; those after the first chapter become
+    /// `Back`. Only sections with the kind set by hand are touched; the
+    /// rest are inferred from their titles.
+    fn split_matter(&mut self) {
+        fn walk(nodes: &mut [Node], seen_chapter: &mut bool) {
+            for n in nodes {
+                if n.kind() == NodeKind::Chapter {
+                    *seen_chapter = true;
+                } else if *seen_chapter && n.kind == Some(NodeKind::Front) {
+                    n.kind = Some(NodeKind::Back);
+                }
+                walk(&mut n.children, seen_chapter);
+            }
+        }
+        walk(&mut self.roots, &mut false);
     }
 
     /// Mark whether a character or Background entry appears in a section.
@@ -1300,7 +1346,7 @@ impl Book {
                 (part, t.to_string(), s.to_string(), NodeKind::Chapter)
             } else if line.starts_with("Prelude") {
                 let (t, s) = line.split_once(':').unwrap_or((line, ""));
-                (None, t.trim().to_string(), s.trim().to_string(), NodeKind::Matter)
+                (None, t.trim().to_string(), s.trim().to_string(), NodeKind::Front)
             } else {
                 if let Some(n) = last.and_then(|id| self.find_mut(id)) {
                     if !n.synopsis.is_empty() {
@@ -1460,7 +1506,7 @@ mod tests {
         );
         let kinds: Vec<_> = b.flatten().iter().map(|(id, _, _)| b.find(*id).unwrap().kind()).collect();
         use NodeKind::*;
-        assert_eq!(kinds, [Matter, Part, Chapter, Chapter, Part, Chapter]);
+        assert_eq!(kinds, [Front, Part, Chapter, Chapter, Part, Chapter]);
         let nums = b.chapter_numbers();
         let ids: Vec<_> = b.flatten().iter().map(|(id, _, _)| *id).collect();
         assert!(!nums.contains_key(&ids[0]) && !nums.contains_key(&ids[1]));
@@ -1470,13 +1516,32 @@ mod tests {
     }
 
     #[test]
+    fn old_matter_splits_into_front_and_back() {
+        let json = r#"{"format_version":10,"title":"A","next_id":5,"roots":[
+            {"id":1,"title":"Foreword","kind":"Matter"},
+            {"id":2,"title":"One"},
+            {"id":3,"title":"Afterword","kind":"Matter"},
+            {"id":4,"title":"Interlude"}]}"#;
+        let (b, _) = parse_book(json).unwrap();
+        let kinds: Vec<NodeKind> = [1, 2, 3, 4].iter().map(|id| b.find(*id).unwrap().kind()).collect();
+        assert_eq!(kinds, vec![NodeKind::Front, NodeKind::Chapter, NodeKind::Back, NodeKind::Front]);
+        // Saved again, it says so plainly.
+        let out = serde_json::to_string(&b).unwrap();
+        assert!(out.contains(r#""kind":"Back""#) && !out.contains("Matter"));
+        // A format 11 book keeps what it says.
+        let eleven = out.replace(r#""kind":"Back""#, r#""kind":"Front""#).replace(r#""format_version":10"#, r#""format_version":11"#);
+        let (b, _) = parse_book(&eleven).unwrap();
+        assert_eq!(b.find(3).unwrap().kind(), NodeKind::Front);
+    }
+
+    #[test]
     fn legacy_titles_infer_kind() {
         let mut b = Book::default();
         let id = b.add_child(None, "Part II: Shadows").unwrap();
         let id2 = b.add_child(None, "Epilogue").unwrap();
         let id3 = b.add_child(None, "Part of the Plan").unwrap();
         assert_eq!(b.find(id).unwrap().kind(), NodeKind::Part);
-        assert_eq!(b.find(id2).unwrap().kind(), NodeKind::Matter);
+        assert_eq!(b.find(id2).unwrap().kind(), NodeKind::Back);
         assert_eq!(b.find(id3).unwrap().kind(), NodeKind::Chapter);
         assert!(b.set_kind(id3, NodeKind::Part));
         assert!(!b.set_kind(id3, NodeKind::Part));
@@ -1576,6 +1641,44 @@ mod tests {
         assert_eq!(back.goals.target_words, Some(90_000));
         assert!(!serde_json::to_string(&back).unwrap().contains("log"));
         assert!(!serde_json::to_string(&back).unwrap().contains("deadline"));
+    }
+
+    #[test]
+    fn reads_books_saved_by_each_0_6_release() {
+        let book = |v: u32, root: &str, extra: &str| {
+            format!(
+                r#"{{"format_version":{v},"title":"A","next_id":9,"characters":[{{"id":5,"name":"Mara"{facts}}}],
+                "world":[{{"id":6,"category":"Place","name":"Inn"}}],"roots":[{root}]{extra}}}"#,
+                facts = if v >= 9 { r#","facts":[{"key":"eyes","value":"grey"}]"# } else { "" },
+            )
+        };
+        // 0.6.1: format 6, status.
+        let (b, newer) = parse_book(&book(6, r#"{"id":1,"title":"One","status":"done"}"#, "")).unwrap();
+        assert!(!newer);
+        assert_eq!(b.find(1).unwrap().status, Some(Status::Done));
+        // 0.6.2: format 7, point of view.
+        let (b, _) = parse_book(&book(7, r#"{"id":1,"title":"One","pov":5}"#, "")).unwrap();
+        assert_eq!(b.pov_name(b.find(1).unwrap().pov), Some("Mara"));
+        // 0.6.4: format 8, labels.
+        let (b, _) = parse_book(&book(8, r#"{"id":1,"title":"One","labels":["battle"]}"#, "")).unwrap();
+        assert!(b.find(1).unwrap().has_label("Battle"));
+        // 0.6.7: format 9, facts and who's here.
+        let (b, _) = parse_book(&book(9, r#"{"id":1,"title":"One","appearing":[5,6]}"#, "")).unwrap();
+        assert_eq!(b.find(1).unwrap().appearing, vec![5, 6]);
+        assert_eq!(b.characters[0].facts[0].value, "grey");
+        // 0.6.8: format 10, dismissed story checks; "Matter" still splits.
+        let (b, _) = parse_book(&book(
+            10,
+            r#"{"id":1,"title":"Prelude","kind":"Matter"},{"id":2,"title":"One"},{"id":3,"title":"Coda","kind":"Matter"}"#,
+            r#","dismissed_checks":["variant:5:Mra"]"#,
+        ))
+        .unwrap();
+        assert_eq!(b.dismissed_checks, vec!["variant:5:Mra".to_string()]);
+        assert_eq!(b.find(1).unwrap().kind(), NodeKind::Front);
+        assert_eq!(b.find(3).unwrap().kind(), NodeKind::Back);
+        // A book from a newer Wordmill is flagged.
+        let (_, newer) = parse_book(&book(FORMAT_VERSION + 1, "", "")).unwrap();
+        assert!(newer);
     }
 
     #[test]

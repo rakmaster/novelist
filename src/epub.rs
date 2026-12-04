@@ -281,7 +281,8 @@ fn text_docs(openings: &[Opening], style: &BookStyle, docs: &mut Vec<Doc>) -> Ve
         let epub_type = match o.kind {
             OpeningKind::Part => " epub:type=\"part\"",
             OpeningKind::Chapter => " epub:type=\"chapter\"",
-            OpeningKind::Matter => "",
+            OpeningKind::Front => " epub:type=\"frontmatter\"",
+            OpeningKind::Back => " epub:type=\"backmatter\"",
         };
         let _ = writeln!(body, "<section{epub_type}>");
         if let Some(l) = &o.label {
@@ -391,7 +392,7 @@ mod tests {
         book.author = "Ana Cervantes".into();
         book.front = FrontMatter { subtitle: "A Novel".into(), ..FrontMatter::default() };
         book.roots = vec![
-            node(1, "Prelude", "Before it all.", NodeKind::Matter, vec![]),
+            node(1, "Prelude", "Before it all.", NodeKind::Front, vec![]),
             node(
                 2,
                 "Part One",

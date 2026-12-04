@@ -35,8 +35,10 @@ pub enum OpeningKind {
     Part,
     /// A numbered chapter.
     Chapter,
-    /// An unnumbered section such as a Prelude or Epilogue.
-    Matter,
+    /// An unnumbered section before the story, such as a Prologue.
+    Front,
+    /// An unnumbered section after the story, such as an Epilogue.
+    Back,
 }
 
 /// A part or top-level chapter: everything that starts on a new page.
@@ -94,7 +96,11 @@ impl Reader {
         };
         let mut body = blocks(&n.body);
         nested(&n.children, &mut body);
-        let kind = if n.kind() == NodeKind::Matter { OpeningKind::Matter } else { OpeningKind::Chapter };
+        let kind = match n.kind() {
+            NodeKind::Front => OpeningKind::Front,
+            NodeKind::Back => OpeningKind::Back,
+            _ => OpeningKind::Chapter,
+        };
         Opening { id: n.id, kind, label, title, contents_title, blocks: body, children: Vec::new() }
     }
 }
