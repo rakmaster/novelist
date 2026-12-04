@@ -64,6 +64,7 @@ fn load_splash_texture(ctx: &egui::Context) -> Option<egui::TextureHandle> {
 enum Tab {
     Edit,
     Cards,
+    Plot,
     Format,
 }
 
@@ -210,6 +211,8 @@ enum OutlineAction {
     Label(NodeId, labels::LabelChange),
     /// Mark a character or Background entry as in a section, or not.
     Appearing(NodeId, NodeId, bool),
+    /// Put a section in a plotline, or take it out.
+    Plot(NodeId, NodeId, bool),
     /// Select a section and show it in the Edit tab.
     Open(NodeId),
     SetStatus(NodeId, Option<crate::model::Status>),
@@ -242,6 +245,8 @@ struct Row {
     status: Option<crate::model::Status>,
     pov: Option<NodeId>,
     labels: Vec<String>,
+    /// The plotlines the section is in, in the book's plotline order.
+    plot: Vec<NodeId>,
     /// Doesn't match the outline filter, so it's drawn faded.
     dim: bool,
 }
@@ -268,6 +273,7 @@ mod notes;
 mod bible;
 mod checks;
 mod header;
+mod plot;
 use outline_filter::Filter;
 mod import_export;
 mod preferences;
@@ -397,6 +403,13 @@ pub struct App {
     outline_filter: Filter,
     card_size: cards::CardSize,
     card_color_by: cards::ColorBy,
+    /// The plot-grid note being edited: section, plotline, text, and
+    /// whether it still needs focus.
+    plot_edit: Option<(NodeId, NodeId, String, bool)>,
+    /// The plotline being renamed in the grid's header, likewise.
+    plot_rename: Option<(NodeId, String, bool)>,
+    /// How far the plot grid is scrolled sideways, so its header follows.
+    plot_scroll_x: f32,
     pending: Option<Pending>,
     allow_close: bool,
     autosave: autosave::Timer,
@@ -529,6 +542,9 @@ impl App {
             bible_map: false,
             card_size: cards::CardSize::default(),
             card_color_by: cards::ColorBy::default(),
+            plot_edit: None,
+            plot_rename: None,
+            plot_scroll_x: 0.0,
             pending: None,
             allow_close: false,
             autosave: autosave::Timer::default(),
@@ -958,6 +974,7 @@ impl App {
             }
             OutlineAction::SetPov(id, p) => self.structural(|b| b.set_pov(id, p)),
             OutlineAction::Appearing(id, who, on) => self.structural(|b| b.set_appearing(id, who, on)),
+            OutlineAction::Plot(id, plotline, on) => self.structural(|b| b.set_in_plotline(id, plotline, on)),
             OutlineAction::Label(id, change) => self.structural(|b| match change {
                 labels::LabelChange::Add(l) => b.add_label(id, &l),
                 labels::LabelChange::Remove(l) => b.remove_label(id, &l),
@@ -1689,7 +1706,16 @@ impl App {
     /// are still listed, dimmed, so the whole book stays in view and can
     /// still be rearranged.
     fn visible_rows(&self) -> Vec<Row> {
-        fn walk(nodes: &[crate::model::Node], depth: usize, nums: &HashMap<NodeId, String>, filter: &Filter, out: &mut Vec<Row>) {
+        let order: Vec<NodeId> = self.book.plotlines.iter().map(|p| p.id).collect();
+        let walk_ctx = (&order, &self.outline_filter);
+        fn walk(
+            nodes: &[crate::model::Node],
+            depth: usize,
+            nums: &HashMap<NodeId, String>,
+            ctx: (&Vec<NodeId>, &Filter),
+            out: &mut Vec<Row>,
+        ) {
+            let (order, filter) = ctx;
             for n in nodes {
                 out.push(Row {
                     id: n.id,
@@ -1703,16 +1729,17 @@ impl App {
                     status: n.status,
                     pov: n.pov,
                     labels: n.labels.clone(),
+                    plot: order.iter().copied().filter(|p| n.plot.contains_key(p)).collect(),
                     dim: !filter.matches(n),
                 });
                 if !n.collapsed {
-                    walk(&n.children, depth + 1, nums, filter, out);
+                    walk(&n.children, depth + 1, nums, ctx, out);
                 }
             }
         }
         let nums = self.book.chapter_numbers();
         let mut out = Vec::new();
-        walk(&self.book.roots, 0, &nums, &self.outline_filter, &mut out);
+        walk(&self.book.roots, 0, &nums, walk_ctx, &mut out);
         out
     }
 
@@ -1882,6 +1909,15 @@ impl App {
                         title_color,
                     );
                 }
+                // Plotline bars sit left of the status dot, one per plotline.
+                let right = rect.right() - if resp.hovered() { 28.0 } else { 12.0 } - if row.status.is_some() { 12.0 } else { 0.0 };
+                for (i, pl) in row.plot.iter().take(5).enumerate() {
+                    if let Some(c) = plot::plotline_color(&self.book, *pl) {
+                        let x = right - i as f32 * 6.0;
+                        let bar = egui::Rect::from_center_size(egui::pos2(x, rect.center().y), vec2(3.0, 11.0));
+                        ui.painter().rect_filled(bar, 1.5, if row.dim { c.gamma_multiply(0.35) } else { c });
+                    }
+                }
                 // The status dot sits at the right, clear of the drag grip.
                 if let Some(s) = row.status {
                     let x = rect.right() - if resp.hovered() { 28.0 } else { 12.0 };
@@ -1953,6 +1989,14 @@ impl App {
                 }
                 if !row.labels.is_empty() {
                     hover += &format!("Labels: {}\n", row.labels.join(", "));
+                }
+                if !row.plot.is_empty() {
+                    let names: Vec<&str> = row
+                        .plot
+                        .iter()
+                        .filter_map(|id| self.book.plotlines.iter().find(|p| p.id == *id).map(|p| p.name.as_str()))
+                        .collect();
+                    hover += &format!("Plotlines: {}\n", names.join(", "));
                 }
                 if !hover.is_empty() {
                     hover.push('\n');
@@ -2083,6 +2127,7 @@ impl App {
         let povs = outline_filter::pov_choices(book);
         let all_labels = book.labels();
         let (people, places) = bible::cast(book);
+        let plotlines = plot::plot_choices(book);
         let mut new_selected = None;
         let serif_bold = FontFamily::Name(editor::SERIF_BOLD.into());
 
@@ -2096,7 +2141,7 @@ impl App {
                     let kind = node.kind();
                     if !focus {
                         let choices =
-                            header::Choices { povs: &povs, labels: &all_labels, people: &people, places: &places, pov_color };
+                            header::Choices { povs: &povs, labels: &all_labels, people: &people, places: &places, pov_color, plotlines: &plotlines };
                         *dirty |= header::header_row(ui, node, &choices);
                         let font = FontId::new(env.font_size * 1.9, serif_bold.clone());
                         let rename = title_rename_id(id);
@@ -2214,7 +2259,7 @@ impl App {
         let mut chosen = None;
         let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 30.0), Sense::hover());
         let mut x = row.left();
-        for (tab, label) in [(Tab::Edit, "Edit"), (Tab::Cards, "Cards"), (Tab::Format, "Format")] {
+        for (tab, label) in [(Tab::Edit, "Edit"), (Tab::Cards, "Cards"), (Tab::Plot, "Plot"), (Tab::Format, "Format")] {
             let on = self.tab == tab;
             let galley = ui.painter().layout_no_wrap(
                 label.to_string(),
@@ -5730,6 +5775,7 @@ impl eframe::App for App {
         match self.tab {
             Tab::Edit => self.edit_tab(ui, fmt),
             Tab::Cards => self.cards_tab(ui),
+            Tab::Plot => self.plot_tab(ui),
             Tab::Format => self.format_tab(ui),
         }
 

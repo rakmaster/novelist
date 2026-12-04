@@ -1,10 +1,10 @@
 //! The row above a section's title in the Edit view: its type, icon buttons
-//! for status, point of view, labels and who's here, and a one-line summary
+//! for status, point of view, labels, who's here and plotlines, and a one-line summary
 //! of them all: "Chapter - Status: Done - POV: Sancho - Labels: 2".
 
 use eframe::egui::{self, vec2, Color32, Rect, Sense, Stroke};
 
-use super::{bible, labels, outline_filter, status};
+use super::{bible, labels, outline_filter, plot, status};
 use crate::icons::{self, Icon};
 use crate::model::{Node, NodeId, NodeKind};
 
@@ -16,6 +16,7 @@ pub(super) struct Choices<'a> {
     pub places: &'a [(NodeId, String)],
     /// The section's POV character's colour, as on the cards.
     pub pov_color: Option<Color32>,
+    pub plotlines: &'a [plot::PlotChoice],
 }
 
 fn mix(a: Color32, b: Color32, t: f32) -> Color32 {
@@ -114,10 +115,26 @@ pub(super) fn header_row(ui: &mut egui::Ui, node: &mut Node, c: &Choices) -> boo
                 changed = true;
             }
         });
+        // Parts are headings in the Plot grid, so only sections join plotlines.
+        let plotted = !c.plotlines.is_empty() && node.kind() != NodeKind::Part;
+        if plotted {
+            // Coloured by the first plotline the section is in.
+            let color = c.plotlines.iter().find(|(id, _, _)| node.plot.contains_key(id)).map(|(_, _, col)| *col);
+            icon_menu(ui, Icon::Plotline, color, "Plotlines this section moves forward", |ui| {
+                if let Some((id, on)) = plot::plotlines_menu(ui, c.plotlines, &node.plot) {
+                    if on {
+                        node.plot.entry(id).or_default();
+                    } else {
+                        node.plot.remove(&id);
+                    }
+                    changed = true;
+                }
+            });
+        }
         ui.add_space(6.0);
         let none = "None".to_string();
         let count = |n: usize| if n == 0 { none.clone() } else { n.to_string() };
-        let summary = format!(
+        let mut summary = format!(
             "{} - Status: {} - POV: {} - Labels: {} - Here: {}",
             node.kind().label(),
             node.status.map_or(none.clone(), |s| s.label().to_string()),
@@ -125,12 +142,20 @@ pub(super) fn header_row(ui: &mut egui::Ui, node: &mut Node, c: &Choices) -> boo
             count(node.labels.len()),
             count(here.len()),
         );
+        let plots: Vec<&str> =
+            c.plotlines.iter().filter(|(id, _, _)| node.plot.contains_key(id)).map(|(_, n, _)| n.as_str()).collect();
+        if plotted {
+            summary += &format!(" - Plotlines: {}", count(plots.len()));
+        }
         let mut details = Vec::new();
         if !node.labels.is_empty() {
             details.push(format!("Labels: {}", node.labels.join(", ")));
         }
         if !here.is_empty() {
             details.push(format!("Here: {}", here.join(", ")));
+        }
+        if !plots.is_empty() {
+            details.push(format!("Plotlines: {}", plots.join(", ")));
         }
         let resp = ui.add(egui::Label::new(egui::RichText::new(summary).small().color(weak)).truncate().sense(Sense::hover()));
         if !details.is_empty() {
@@ -141,7 +166,7 @@ pub(super) fn header_row(ui: &mut egui::Ui, node: &mut Node, c: &Choices) -> boo
 }
 
 impl super::App {
-    /// Status, Point of view, Labels and Who's here submenus for a section's
+    /// Status, Point of view, Labels, Who's here and Plotlines submenus for a section's
     /// right-click menu, in the outline and on cards.
     pub(super) fn section_menus(&self, ui: &mut egui::Ui, id: NodeId, acts: &mut Vec<super::OutlineAction>) {
         use super::OutlineAction;
@@ -166,6 +191,14 @@ impl super::App {
             let (people, places) = bible::cast(&self.book);
             if let Some((who, on)) = bible::appearing_menu(ui, &people, &places, &n.appearing) {
                 acts.push(OutlineAction::Appearing(id, who, on));
+            }
+        });
+        if n.kind() == NodeKind::Part {
+            return;
+        }
+        ui.menu_button("Plotlines", |ui| {
+            if let Some((plotline, on)) = plot::plotlines_menu(ui, &plot::plot_choices(&self.book), &n.plot) {
+                acts.push(OutlineAction::Plot(id, plotline, on));
             }
         });
     }

@@ -20,6 +20,8 @@ pub enum Icon {
     Pov,
     /// Labels: a tag.
     Label,
+    /// Plotlines: three threads that cross.
+    Plotline,
 }
 
 pub fn paint(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
@@ -107,6 +109,20 @@ pub fn paint(p: &Painter, rect: Rect, icon: Icon, color: Color32) {
         Icon::Label => {
             p.add(line(&[(1.8, 3.0), (8.2, 3.0), (14.2, 9.0), (9.0, 14.2), (3.0, 8.2), (1.8, 3.0)]));
             p.circle_stroke(at(5.4, 6.0), 1.1 * u, stroke);
+        }
+        Icon::Plotline => {
+            // Three threads running left to right, the middle one weaving.
+            p.add(line(&[(1.5, 4.0), (14.5, 4.0)]));
+            p.add(line(&[(1.5, 12.0), (14.5, 12.0)]));
+            p.add(Shape::line(
+                (0..=24)
+                    .map(|i| {
+                        let t = i as f32 / 24.0;
+                        at(1.5 + 13.0 * t, 8.0 - 3.2 * (t * std::f32::consts::TAU).sin())
+                    })
+                    .collect(),
+                stroke,
+            ));
         }
         Icon::Thumbnails => {
             boxed(1.5, 2.5, 14.5, 13.5, 1.5);

@@ -12,6 +12,24 @@ below when it changes.
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-04
+
+### Added
+
+- **Plotlines.** Name the threads of your story, such as a quest, a romance or a mystery, and mark which sections move each one forward.
+  - **Plot tab**, between Cards and Format: your sections down the side (under their parts) and one column per plotline. Click an empty cell to put the section in that plotline and write a short note about what happens to it there. Click a note to edit it, or right-click to take the section out. Click a section's name to select it, double-click to open it.
+  - **+ Plotline** adds a column. Click a column's name to rename it, give it a description, move it left or right, or delete it. Each column shows how many sections it has.
+  - Each plotline has its own colour, taken from its place in the list.
+  - **Show:** filters the grid the same way as the outline, fading the sections that don't match. The outline's **Show:** menu has a new **Plotlines** group.
+  - In the outline, small coloured bars beside a section show its plotlines, and its right-click menu (in the outline and on cards) has **Plotlines**.
+  - Above a section's text, a plotline button (shown once the book has plotlines) opens the same menu, and the summary line adds "Plotlines: n".
+  - On cards, **Color by → Plotlines** stripes each card with its plotlines' colours.
+  - Parts are headings in the grid, so only sections can be in a plotline.
+
+### Changed
+
+- **Book format version 12.** Plotlines and their notes are saved in the book. A book saved by this version and opened in an older Wordmill opens without its file path, so Save there asks for a new file instead of dropping them.
+
 ## [0.6.9] - 2026-12-04
 
 ### Changed
@@ -345,7 +363,8 @@ The original app, as Novelist. Not tagged.
 - Book-wide find and replace.
 - Markdown and plain-text import and export.
 
-[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.6.9...HEAD
+[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/rakmaster/wordmill/compare/v0.6.9...v0.7.1
 [0.6.9]: https://github.com/rakmaster/wordmill/compare/v0.6.8...v0.6.9
 [0.6.8]: https://github.com/rakmaster/wordmill/compare/v0.6.7...v0.6.8
 [0.6.7]: https://github.com/rakmaster/wordmill/compare/v0.6.6...v0.6.7
