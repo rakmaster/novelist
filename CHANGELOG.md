@@ -12,6 +12,17 @@ below when it changes.
 
 ## [Unreleased]
 
+## [0.5.4] - 2026-12-04
+
+### Added
+
+- **Target date and pace estimate.** Once a book has a length target, the same panel (click the word count in the status bar) has an optional "Finish by" date, chosen from a small calendar. Wordmill then estimates a daily pace, for example "About 670 words a day would reach 80,000 by Mar 31", rounded and described as a guide, not a quota. It never says how far behind you are. If the date passes, it simply asks for a later one. Removing the target also clears the date.
+
+### Changed
+
+- Setting a target no longer closes the panel, so you can go on to choose a date.
+- **Book format version 5.** The date is saved in the book. A book saved by this version and opened in an older Wordmill opens without its file path, so Save there asks for a new file instead of dropping the date.
+
 ## [0.5.3] - 2026-12-04
 
 ### Added
@@ -217,7 +228,8 @@ The original app, as Novelist. Not tagged.
 - Book-wide find and replace.
 - Markdown and plain-text import and export.
 
-[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.5.3...HEAD
+[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.5.4...HEAD
+[0.5.4]: https://github.com/rakmaster/wordmill/compare/v0.5.3...v0.5.4
 [0.5.3]: https://github.com/rakmaster/wordmill/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/rakmaster/wordmill/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/rakmaster/wordmill/compare/v0.4.5...v0.5.1

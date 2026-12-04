@@ -487,8 +487,8 @@ pub enum DropPos {
 /// The `.novel` format this build writes. Bump it whenever a release adds
 /// data an older Wordmill would drop on save.
 /// 1: everything before audio text. 2: audio rules, rewrites, section speech.
-/// 3: the book-length target. 4: the writing log.
-pub const FORMAT_VERSION: u32 = 4;
+/// 3: the book-length target. 4: the writing log. 5: the target date.
+pub const FORMAT_VERSION: u32 = 5;
 
 /// Optional writing goals for a book. Each is off until the author sets it,
 /// and they only ever describe what has been written, never what hasn't.
@@ -497,6 +497,9 @@ pub struct Goals {
     /// How long the author means the book to be, in words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_words: Option<u32>,
+    /// When the author would like to reach the target, as YYYY-MM-DD.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deadline: Option<String>,
     /// Whether the author keeps a writing log for this book.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub log_on: bool,
@@ -515,7 +518,44 @@ pub struct LogDay {
     pub removed: u32,
 }
 
+/// What the pace estimate says, given a target and a date.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pace {
+    /// About this many words a day, over this many days counting today.
+    PerDay { words: u32, days: u32 },
+    Reached,
+    /// The date is before today.
+    Passed,
+}
+
 impl Goals {
+    pub fn deadline_date(&self) -> Option<chrono::NaiveDate> {
+        chrono::NaiveDate::parse_from_str(self.deadline.as_deref()?, "%Y-%m-%d").ok()
+    }
+
+    /// A rough daily pace to reach the target by the date, or `None` without
+    /// both. Rounded, because it's an estimate, not a quota.
+    pub fn pace(&self, words: usize, today: chrono::NaiveDate) -> Option<Pace> {
+        let target = self.target_words.filter(|t| *t > 0)? as u64;
+        let due = self.deadline_date()?;
+        let words = words as u64;
+        if words >= target {
+            return Some(Pace::Reached);
+        }
+        if due < today {
+            return Some(Pace::Passed);
+        }
+        let days = (due - today).num_days() as u64 + 1;
+        let per_day = (target - words).div_ceil(days);
+        let step = match per_day {
+            0..=20 => 1,
+            21..=999 => 10,
+            _ => 50,
+        };
+        let rounded = (per_day + step / 2) / step * step;
+        Some(Pace::PerDay { words: rounded.max(1).min(u32::MAX as u64) as u32, days: days.min(u32::MAX as u64) as u32 })
+    }
+
     /// How far `words` is toward the target, as a whole percentage. It keeps
     /// counting past 100.
     pub fn percent(&self, words: usize) -> Option<u32> {
@@ -1302,6 +1342,24 @@ mod tests {
         let (back, _) = parse_book(&serde_json::to_string(&b).unwrap()).unwrap();
         assert_eq!(back.goals.target_words, Some(90_000));
         assert!(!serde_json::to_string(&back).unwrap().contains("log"));
+        assert!(!serde_json::to_string(&back).unwrap().contains("deadline"));
+    }
+
+    #[test]
+    fn pace_estimate() {
+        let day = |m, d| chrono::NaiveDate::from_ymd_opt(2026, m, d).unwrap();
+        let mut g = Goals { target_words: Some(80_000), ..Goals::default() };
+        assert_eq!(g.pace(10_000, day(12, 4)), None);
+        g.deadline = Some("2026-12-31".into());
+        // 70,000 words over 28 days, counting today, is 2,500 a day.
+        assert_eq!(g.pace(10_000, day(12, 4)), Some(Pace::PerDay { words: 2_500, days: 28 }));
+        // Rounded to a friendly number: 70,000 / 27 is 2,592.6.
+        assert_eq!(g.pace(10_000, day(12, 5)), Some(Pace::PerDay { words: 2_600, days: 27 }));
+        assert_eq!(g.pace(79_990, day(12, 31)), Some(Pace::PerDay { words: 10, days: 1 }));
+        assert_eq!(g.pace(80_000, day(12, 4)), Some(Pace::Reached));
+        assert_eq!(g.pace(10_000, chrono::NaiveDate::from_ymd_opt(2027, 1, 1).unwrap()), Some(Pace::Passed));
+        g.target_words = None;
+        assert_eq!(g.pace(10_000, day(12, 4)), None);
     }
 
     #[test]
