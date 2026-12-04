@@ -1,6 +1,6 @@
 [package]
 name = "Wordmill"
-version = "0.4.5"
+version = "0.5.1"
 description = "A desktop novel-writing app with ebook layout and audiobook drafts"
 repository = "https://github.com/rakmaster/wordmill"
 edition = "2024"

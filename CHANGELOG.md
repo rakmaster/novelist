@@ -12,6 +12,12 @@ below when it changes.
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-04
+
+### Added
+
+- **Focus mode.** Write with only the current section on screen, full screen: no outline, rail, toolbars or status bar. Its title and synopsis stay at the top as a reminder of what the section is for, and the text scrolls beneath them. Turn it on with the Focus button at the right of the formatting toolbar, View → Focus mode or ⇧⌘F, and leave with ⇧⌘F or Esc. Spelling and grammar underlines, their right-click fixes and ⌘B, ⌘I and ⌘U still work. If the window was already full screen it stays that way when you leave.
+
 ## [0.4.5] - 2026-12-03
 
 ### Changed
@@ -191,7 +197,8 @@ The original app, as Novelist. Not tagged.
 - Book-wide find and replace.
 - Markdown and plain-text import and export.
 
-[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.4.5...HEAD
+[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/rakmaster/wordmill/compare/v0.4.5...v0.5.1
 [0.4.5]: https://github.com/rakmaster/wordmill/compare/v0.4.4...v0.4.5
 [0.4.4]: https://github.com/rakmaster/wordmill/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/rakmaster/wordmill/compare/v0.4.2...v0.4.3

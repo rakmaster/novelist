@@ -29,6 +29,7 @@ pub enum MenuAction {
     CheckSpelling,
     ToggleSpell,
     ToggleGrammar,
+    FocusMode,
     Settings,
     CleanSpacing,
     Format(FormatCmd),
@@ -57,6 +58,7 @@ impl MenuAction {
             "spell" => Self::CheckSpelling,
             "spell_on" => Self::ToggleSpell,
             "grammar_on" => Self::ToggleGrammar,
+            "focus" => Self::FocusMode,
             "settings" => Self::Settings,
             "clean_spacing" => Self::CleanSpacing,
             "fmt_bold" => Self::Format(FormatCmd::Bold),
@@ -77,6 +79,7 @@ pub struct NativeMenu {
     undo: MenuItem,
     spell_on: CheckMenuItem,
     grammar_on: CheckMenuItem,
+    focus: CheckMenuItem,
 }
 
 impl NativeMenu {
@@ -164,6 +167,16 @@ impl NativeMenu {
             &grammar_on,
         ]);
 
+        let view_menu = Submenu::new("View", true);
+        let focus = CheckMenuItem::with_id(
+            MenuId::new("focus"),
+            "Focus mode",
+            true,
+            false,
+            Some(Accelerator::new(Some(cmd | Modifiers::SHIFT), Code::KeyF)),
+        );
+        let _ = view_menu.append_items(&[&focus]);
+
         let format_menu = Submenu::new("Format", true);
         let _ = format_menu.append_items(&[
             &item("fmt_bold", "Bold", accel(Code::KeyB)),
@@ -178,14 +191,15 @@ impl NativeMenu {
             &item("fmt_ol", "Numbered List", None),
         ]);
 
-        let _ = menu.append_items(&[&app_menu, &file_menu, &edit_menu, &format_menu]);
+        let _ = menu.append_items(&[&app_menu, &file_menu, &edit_menu, &view_menu, &format_menu]);
         menu.init_for_nsapp();
 
-        Self { _menu: menu, undo, spell_on, grammar_on }
+        Self { _menu: menu, undo, spell_on, grammar_on, focus }
     }
 
     /// Reflect app state that can change outside the menu each frame.
-    pub fn sync(&self, spell_on: bool, grammar_on: bool, can_undo: bool) {
+    pub fn sync(&self, spell_on: bool, grammar_on: bool, focus: bool, can_undo: bool) {
+        self.focus.set_checked(focus);
         self.spell_on.set_checked(spell_on);
         self.grammar_on.set_checked(grammar_on);
         self.undo.set_enabled(can_undo);
