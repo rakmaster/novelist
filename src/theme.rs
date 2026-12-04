@@ -1,6 +1,9 @@
-//! Apple Human Interface Guidelines look for the app chrome: system colours for
-//! light and dark appearance, 13 pt text, 24 pt controls, 6 pt corner radius and
-//! an 8 pt spacing grid. The manuscript text keeps its own serif fonts.
+//! The app chrome follows Apple's Human Interface Guidelines for size and
+//! spacing (13 pt text, 24 pt controls, 6 pt corner radius, an 8 pt grid) but
+//! uses Wordmill's own colours, the ones on wordmill.app: warm paper panels,
+//! ink text and a rust accent in light mode, and warm charcoal in dark mode.
+//! The page you write on is white in light mode. The manuscript text keeps its
+//! own serif fonts.
 
 use eframe::egui::{
     self, Color32, CornerRadius, FontFamily, FontId, Margin, Stroke, TextStyle, Theme, Vec2,
@@ -34,35 +37,37 @@ const fn rgb(hex: u32) -> Color32 {
     Color32::from_rgb((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
 }
 
+/// Paper, ink and rust, as on wordmill.app.
 const LIGHT: Palette = Palette {
-    window: rgb(0xF2F2F7),
+    window: rgb(0xF4EEE2),
     content: rgb(0xFFFFFF),
-    control: rgb(0xFFFFFF),
-    control_hover: rgb(0xF0F0F5),
-    control_active: rgb(0xE2E2E8),
-    separator: rgb(0xD9D9DE),
-    control_border: rgb(0xC9C9CF),
-    label: rgb(0x1C1C1E),
-    secondary_label: rgb(0x6C6C70),
-    accent: rgb(0x007AFF),
-    destructive: rgb(0xFF3B30),
-    warning: rgb(0xFF9500),
+    control: rgb(0xFFFDF8),
+    control_hover: rgb(0xF0E8D8),
+    control_active: rgb(0xE9DFCB),
+    separator: rgb(0xDDD2BE),
+    control_border: rgb(0xCDBFA8),
+    label: rgb(0x2B2622),
+    secondary_label: rgb(0x6E645A),
+    accent: rgb(0xA3462A),
+    destructive: rgb(0xC62F22),
+    warning: rgb(0xC07A10),
     dark: false,
 };
 
+/// Warm charcoal, with the rust accent brightened to read on it.
 const DARK: Palette = Palette {
-    window: rgb(0x1C1C1E),
-    content: rgb(0x2C2C2E),
-    control: rgb(0x3A3A3C),
-    control_hover: rgb(0x48484A),
-    control_active: rgb(0x636366),
-    separator: rgb(0x38383A),
-    control_border: rgb(0x545456),
-    label: rgb(0xF2F2F7),
-    secondary_label: rgb(0x98989D),
-    accent: rgb(0x0A84FF),
-    destructive: rgb(0xFF453A),
-    warning: rgb(0xFF9F0A),
+    window: rgb(0x221E1B),
+    content: rgb(0x2D2824),
+    control: rgb(0x3A342F),
+    control_hover: rgb(0x463F39),
+    control_active: rgb(0x564D46),
+    separator: rgb(0x3D3631),
+    control_border: rgb(0x5A514A),
+    label: rgb(0xF4EEE2),
+    secondary_label: rgb(0xA89D90),
+    accent: rgb(0xD9714F),
+    destructive: rgb(0xFF6B5A),
+    warning: rgb(0xF0A030),
     dark: true,
 };
 
@@ -105,7 +110,8 @@ fn visuals(p: &Palette) -> egui::Visuals {
     v.override_text_color = None;
     v.weak_text_color = Some(p.secondary_label);
     v.selection = Selection {
-        bg_fill: p.accent.gamma_multiply(0.35),
+        // Lighter on paper, so a selected row is a soft terracotta.
+        bg_fill: p.accent.gamma_multiply(if p.dark { 0.40 } else { 0.22 }),
         stroke: Stroke::new(1.0, p.accent),
     };
     v.widgets = Widgets {

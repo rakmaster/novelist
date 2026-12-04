@@ -1514,7 +1514,7 @@ impl App {
                         None => {
                             let (rect, _) = ui.allocate_exact_size(vec2(160.0, 200.0), Sense::hover());
                             let color = if hovering_file {
-                                Color32::from_rgb(60, 140, 255)
+                                ui.visuals().selection.stroke.color
                             } else {
                                 ui.visuals().weak_text_color()
                             };
