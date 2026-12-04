@@ -12,6 +12,18 @@ below when it changes.
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-04
+
+### Added
+
+- **Point of view.** Choose whose point of view a section is told from, picked from your Characters. Use "set POV" next to the status above the text, or **Point of view** in the section's right-click menu in the outline. Hovering a section in the outline shows its POV.
+- **Filter by point of view.** **Show:** at the top of the outline now lists your characters, with the number of sections told from each, as well as statuses. Picking one shows only the sections from that character's point of view.
+
+### Changed
+
+- Deleting a character also clears it as the point of view of any section.
+- **Book format version 7.** Point of view is saved in the book. A book saved by this version and opened in an older Wordmill opens without its file path, so Save there asks for a new file instead of dropping it.
+
 ## [0.6.1] - 2026-12-04
 
 ### Added
@@ -260,7 +272,8 @@ The original app, as Novelist. Not tagged.
 - Book-wide find and replace.
 - Markdown and plain-text import and export.
 
-[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.6.2...HEAD
+[0.6.2]: https://github.com/rakmaster/wordmill/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/rakmaster/wordmill/compare/v0.5.6...v0.6.1
 [0.5.6]: https://github.com/rakmaster/wordmill/compare/v0.5.5...v0.5.6
 [0.5.5]: https://github.com/rakmaster/wordmill/compare/v0.5.4...v0.5.5

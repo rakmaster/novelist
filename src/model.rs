@@ -71,6 +71,10 @@ pub struct Node {
     /// Where the writer is with this section, if they track it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<Status>,
+    /// The character whose point of view the section is told from: the id
+    /// of an entry in `Book::characters`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pov: Option<NodeId>,
 }
 
 /// How far along a section is. Optional: most sections may have none.
@@ -512,8 +516,8 @@ pub enum DropPos {
 /// data an older Wordmill would drop on save.
 /// 1: everything before audio text. 2: audio rules, rewrites, section speech.
 /// 3: the book-length target. 4: the writing log. 5: the target date.
-/// 6: section status.
-pub const FORMAT_VERSION: u32 = 6;
+/// 6: section status. 7: section point of view.
+pub const FORMAT_VERSION: u32 = 7;
 
 /// Optional writing goals for a book. Each is off until the author sets it,
 /// and they only ever describe what has been written, never what hasn't.
@@ -808,7 +812,53 @@ impl Book {
             audio_section: SectionSpeech::default(),
             audio: None,
             status: None,
+            pov: None,
         }
+    }
+
+    /// Returns true if the point of view changed.
+    pub fn set_pov(&mut self, id: NodeId, pov: Option<NodeId>) -> bool {
+        match self.find_mut(id) {
+            Some(n) if n.pov != pov => {
+                n.pov = pov;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// The name of a section's point-of-view character, if it has one.
+    pub fn pov_name(&self, pov: Option<NodeId>) -> Option<&str> {
+        let id = pov?;
+        self.characters.iter().find(|c| c.id == id).map(|c| c.name.as_str())
+    }
+
+    /// Delete a character, and clear it as the point of view of any section.
+    pub fn remove_character(&mut self, id: NodeId) {
+        fn clear(nodes: &mut [Node], id: NodeId) {
+            for n in nodes {
+                if n.pov == Some(id) {
+                    n.pov = None;
+                }
+                clear(&mut n.children, id);
+            }
+        }
+        self.characters.retain(|c| c.id != id);
+        clear(&mut self.roots, id);
+    }
+
+    /// How many sections are told from each character's point of view, and
+    /// how many have none.
+    pub fn pov_counts(&self) -> HashMap<Option<NodeId>, usize> {
+        fn walk(nodes: &[Node], out: &mut HashMap<Option<NodeId>, usize>) {
+            for n in nodes {
+                *out.entry(n.pov).or_default() += 1;
+                walk(&n.children, out);
+            }
+        }
+        let mut out = HashMap::new();
+        walk(&self.roots, &mut out);
+        out
     }
 
     /// Returns true if the status changed.
@@ -1446,6 +1496,26 @@ mod tests {
         let counts = back.status_counts();
         assert_eq!(counts.get(&Some(Status::Revised)), Some(&1));
         assert_eq!(counts.get(&Some(Status::Done)), None);
+    }
+
+    #[test]
+    fn point_of_view_is_saved_and_cleared_with_its_character() {
+        let mut b = Book::default();
+        let s = b.add_child(None, "One").unwrap();
+        let other = b.add_child(None, "Two").unwrap();
+        let sancho = b.add_character("Sancho");
+        assert!(!serde_json::to_string(&b).unwrap().contains("pov"));
+        assert!(b.set_pov(s, Some(sancho)));
+        assert!(!b.set_pov(s, Some(sancho)));
+        let (back, _) = parse_book(&serde_json::to_string(&b).unwrap()).unwrap();
+        assert_eq!(back.find(s).unwrap().pov, Some(sancho));
+        assert_eq!(back.pov_name(Some(sancho)), Some("Sancho"));
+        assert_eq!(back.pov_counts().get(&Some(sancho)), Some(&1));
+        assert_eq!(back.find(other).unwrap().pov, None);
+        b.remove_character(sancho);
+        assert!(b.characters.is_empty());
+        assert_eq!(b.find(s).unwrap().pov, None);
+        assert_eq!(b.pov_name(Some(sancho)), None);
     }
 
     #[test]
