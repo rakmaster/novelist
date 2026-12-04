@@ -12,6 +12,19 @@ below when it changes.
 
 ## [Unreleased]
 
+## [0.6.7] - 2026-12-04
+
+### Added
+
+- **Facts.** Characters and Background entries have a **Facts** list for short things to keep straight, such as "eyes: grey", "age: 50" or "capital: Varindria". **+ Fact** adds one, and × removes it.
+- **Who's here.** Mark the characters and Background entries that are in a section, even where the text doesn't name them, such as a scene where she's only ever "she". Use **who's here** above the text, next to the status, POV and labels, or **Who's here** in the section's right-click menu in the outline.
+- **Appears in.** Each character and Background entry lists the sections it's in, in book order, whether the text names it there (with how many times) or you marked it. Click one to go there. This replaces the old Appearances list, which only counted names.
+- **Appearances map.** **Appearances map** at the top of the Characters and Background lists shows a grid: a row for each character or entry and a column for each section, in book order. A dot means the text names them there, bigger for more mentions, and a ring means you marked them as there. A faint line runs through five or more sections in a row where someone is missing between appearances, so you can see a character who disappears for a stretch. Hover a dot for the section and the count, and click it to go there.
+
+### Changed
+
+- **Book format version 9.** Facts and who's here are saved in the book. A book saved by this version and opened in an older Wordmill opens without its file path, so Save there asks for a new file instead of dropping them.
+
 ## [0.6.6] - 2026-12-04
 
 ### Added
@@ -306,7 +319,8 @@ The original app, as Novelist. Not tagged.
 - Book-wide find and replace.
 - Markdown and plain-text import and export.
 
-[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.6.6...HEAD
+[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.6.7...HEAD
+[0.6.7]: https://github.com/rakmaster/wordmill/compare/v0.6.6...v0.6.7
 [0.6.6]: https://github.com/rakmaster/wordmill/compare/v0.6.5...v0.6.6
 [0.6.5]: https://github.com/rakmaster/wordmill/compare/v0.6.4...v0.6.5
 [0.6.4]: https://github.com/rakmaster/wordmill/compare/v0.6.3...v0.6.4

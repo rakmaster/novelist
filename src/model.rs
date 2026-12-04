@@ -78,6 +78,10 @@ pub struct Node {
     /// Free-form labels the writer gives the section, such as "flashback".
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub labels: Vec<String>,
+    /// Characters and Background entries the writer has marked as present
+    /// in the section, whether or not the text names them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub appearing: Vec<NodeId>,
 }
 
 /// A label as it should be stored: trimmed, and spelled the way the book
@@ -184,6 +188,14 @@ pub enum Speaker {
     Character(NodeId),
 }
 
+/// A short fact about a character or Background entry, such as
+/// "eyes: grey" or "capital: Varindria".
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Fact {
+    pub key: String,
+    pub value: String,
+}
+
 /// A person in the story. `aliases` is a comma-separated list of other names
 /// or nicknames that also count as mentions of this character.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -210,6 +222,8 @@ pub struct Character {
     /// `[gravelly, low, slow]`.
     #[serde(default)]
     pub voice_direction: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub facts: Vec<Fact>,
 }
 
 fn default_genre() -> String {
@@ -246,6 +260,8 @@ pub struct WorldEntry {
     pub description: String,
     #[serde(default)]
     pub notes: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub facts: Vec<Fact>,
 }
 
 impl WorldEntry {
@@ -555,7 +571,7 @@ pub enum DropPos {
 /// 1: everything before audio text. 2: audio rules, rewrites, section speech.
 /// 3: the book-length target. 4: the writing log. 5: the target date.
 /// 6: section status. 7: section point of view. 8: section labels.
-pub const FORMAT_VERSION: u32 = 8;
+pub const FORMAT_VERSION: u32 = 9;
 
 /// Optional writing goals for a book. Each is off until the author sets it,
 /// and they only ever describe what has been written, never what hasn't.
@@ -854,6 +870,7 @@ impl Book {
             status: None,
             pov: None,
             labels: Vec::new(),
+            appearing: Vec::new(),
         }
     }
 
@@ -905,16 +922,43 @@ impl Book {
 
     /// Delete a character, and clear it as the point of view of any section.
     pub fn remove_character(&mut self, id: NodeId) {
+        self.characters.retain(|c| c.id != id);
+        self.forget(id);
+    }
+
+    /// Delete a Background entry and untag it from every section.
+    pub fn remove_world_entry(&mut self, id: NodeId) {
+        self.world.retain(|e| e.id != id);
+        self.forget(id);
+    }
+
+    /// Clear a deleted character or entry from POVs and appearances.
+    fn forget(&mut self, id: NodeId) {
         fn clear(nodes: &mut [Node], id: NodeId) {
             for n in nodes {
                 if n.pov == Some(id) {
                     n.pov = None;
                 }
+                n.appearing.retain(|a| *a != id);
                 clear(&mut n.children, id);
             }
         }
-        self.characters.retain(|c| c.id != id);
         clear(&mut self.roots, id);
+    }
+
+    /// Mark whether a character or Background entry appears in a section.
+    /// Returns true if that changed anything.
+    pub fn set_appearing(&mut self, section: NodeId, who: NodeId, on: bool) -> bool {
+        let Some(n) = self.find_mut(section) else { return false };
+        let has = n.appearing.contains(&who);
+        if on && !has {
+            n.appearing.push(who);
+        } else if !on && has {
+            n.appearing.retain(|a| *a != who);
+        } else {
+            return false;
+        }
+        true
     }
 
     /// How many sections are told from each character's point of view, and
@@ -1621,6 +1665,26 @@ mod tests {
         assert!(b.remove_label(a, "FLASHBACK"));
         assert!(!b.remove_label(a, "flashback"));
         assert_eq!(b.labels(), vec![("battle".to_string(), 1), ("Flashback".to_string(), 1)]);
+    }
+
+    #[test]
+    fn facts_and_appearances_are_saved_and_forgotten() {
+        let mut b = Book::default();
+        let s = b.roots[0].id;
+        assert!(!serde_json::to_string(&b).unwrap().contains("appearing"));
+        let sancho = b.add_character("Sancho");
+        let inn = b.add_world_entry("Place", "The Inn");
+        b.find_character_mut(sancho).unwrap().facts.push(Fact { key: "mount".into(), value: "donkey".into() });
+        assert!(b.set_appearing(s, sancho, true));
+        assert!(!b.set_appearing(s, sancho, true));
+        assert!(b.set_appearing(s, inn, true));
+        let (back, _) = parse_book(&serde_json::to_string(&b).unwrap()).unwrap();
+        assert_eq!(back.find(s).unwrap().appearing, vec![sancho, inn]);
+        assert_eq!(back.characters.iter().find(|c| c.id == sancho).unwrap().facts[0].value, "donkey");
+        b.remove_world_entry(inn);
+        assert_eq!(b.find(s).unwrap().appearing, vec![sancho]);
+        b.remove_character(sancho);
+        assert!(b.find(s).unwrap().appearing.is_empty());
     }
 
     #[test]
