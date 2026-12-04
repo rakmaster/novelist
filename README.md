@@ -17,6 +17,7 @@ Grouped by where they live in the app. Each release's details are in [CHANGELOG.
 - **Point of view** — choose whose point of view a section is told from, from your Characters, beside its status or in its right-click menu. **Show:** filters the outline by POV too.
 - **Labels** — words of your own for sections, such as “flashback” or “battle”, ticked or added from “add labels” above the text or **Labels** in the right-click menu. **Show:** filters the outline by label too.
 - **Story bible** — facts on characters and Background entries (“eyes: grey”), **who’s here** to mark who is in a section even when unnamed, an **Appears in** list on each entry, and an **Appearances map** of everyone across the book that shows where someone goes missing.
+- **Story checks** — Edit → Check story… finds names spelled differently (“Sanco” for “Sancho”) and text that contradicts your facts (“blue eyes” when they’re grey). Each can be shown, fixed or marked not a mistake.
 - **Inline notes** — notes to yourself in the text, `[[like this]]`, from **Note** in the format bar or ⇧⌘N. They never print or export, aren’t counted as words or spell-checked, and the status bar lists them to jump to.
 - **Cards** — every section as an index card with its title, synopsis, POV, labels and words, grouped under its parts and striped by status or POV. Drag cards to reorder, double-click to open. Filters fade what doesn’t match rather than hiding it, here and in the outline.
 - **Focus mode** — the current section alone, full screen, with its title and synopsis pinned at the top: no outline, rail, toolbars or status bar. ⇧⌘F or View → Focus mode goes in and out, and Esc also leaves.
@@ -145,6 +146,7 @@ src/
   shots.rs       website screenshot mode and its sample book
   search.rs      find/replace and mention detection
   spell.rs       dictionary spellcheck, possessive handling
+  story_checks.rs name variants and fact mismatches against the story bible
   portrait.rs    portrait and cover image loading/scaling
   macos_menu.rs  native macOS menu bar (muda, macOS only)
   recents.rs     recently opened books for the launcher
