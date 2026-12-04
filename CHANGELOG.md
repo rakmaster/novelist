@@ -12,6 +12,17 @@ below when it changes.
 
 ## [Unreleased]
 
+## [0.6.4] - 2026-12-04
+
+### Added
+
+- **Section labels.** Give sections words of your own, such as "flashback", "battle" or "needs research". Use "add labels" above the text, next to the status and POV, or **Labels** in the section's right-click menu in the outline. The menu lists the book's labels as checkboxes, and a field adds a new one. Labels match whatever their case, so "Flashback" and "flashback" are one label, spelled the way you first wrote it. A label disappears from the lists once no section uses it. Hovering a section in the outline shows its labels.
+- **Filter by label.** **Show:** at the top of the outline lists every label with the number of sections that have it, after statuses and points of view.
+
+### Changed
+
+- **Book format version 8.** Labels are saved in the book. A book saved by this version and opened in an older Wordmill opens without its file path, so Save there asks for a new file instead of dropping them.
+
 ## [0.6.3] - 2026-12-04
 
 ### Changed
@@ -278,7 +289,8 @@ The original app, as Novelist. Not tagged.
 - Book-wide find and replace.
 - Markdown and plain-text import and export.
 
-[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.6.3...HEAD
+[Unreleased]: https://github.com/rakmaster/wordmill/compare/v0.6.4...HEAD
+[0.6.4]: https://github.com/rakmaster/wordmill/compare/v0.6.3...v0.6.4
 [0.6.3]: https://github.com/rakmaster/wordmill/compare/v0.6.2...v0.6.3
 [0.6.2]: https://github.com/rakmaster/wordmill/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/rakmaster/wordmill/compare/v0.5.6...v0.6.1

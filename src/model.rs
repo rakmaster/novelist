@@ -75,6 +75,44 @@ pub struct Node {
     /// of an entry in `Book::characters`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pov: Option<NodeId>,
+    /// Free-form labels the writer gives the section, such as "flashback".
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub labels: Vec<String>,
+}
+
+/// A label as it should be stored: trimmed, and spelled the way the book
+/// already spells it if it's in use in any case. `None` if it's blank.
+pub fn canonical_label(existing: &[(String, usize)], label: &str) -> Option<String> {
+    let label = label.trim();
+    if label.is_empty() {
+        return None;
+    }
+    let lower = label.to_lowercase();
+    Some(existing.iter().find(|(l, _)| l.to_lowercase() == lower).map_or_else(|| label.to_string(), |(l, _)| l.clone()))
+}
+
+impl Node {
+    /// Add an already-canonical label. Returns true if it was new here.
+    pub fn add_label(&mut self, label: String) -> bool {
+        if self.has_label(&label) {
+            return false;
+        }
+        self.labels.push(label);
+        true
+    }
+
+    /// Returns true if the section had the label, in any case.
+    pub fn remove_label(&mut self, label: &str) -> bool {
+        let before = self.labels.len();
+        let lower = label.to_lowercase();
+        self.labels.retain(|l| l.to_lowercase() != lower);
+        self.labels.len() != before
+    }
+
+    pub fn has_label(&self, label: &str) -> bool {
+        let label = label.to_lowercase();
+        self.labels.iter().any(|l| l.to_lowercase() == label)
+    }
 }
 
 /// How far along a section is. Optional: most sections may have none.
@@ -516,8 +554,8 @@ pub enum DropPos {
 /// data an older Wordmill would drop on save.
 /// 1: everything before audio text. 2: audio rules, rewrites, section speech.
 /// 3: the book-length target. 4: the writing log. 5: the target date.
-/// 6: section status. 7: section point of view.
-pub const FORMAT_VERSION: u32 = 7;
+/// 6: section status. 7: section point of view. 8: section labels.
+pub const FORMAT_VERSION: u32 = 8;
 
 /// Optional writing goals for a book. Each is off until the author sets it,
 /// and they only ever describe what has been written, never what hasn't.
@@ -813,7 +851,37 @@ impl Book {
             audio: None,
             status: None,
             pov: None,
+            labels: Vec::new(),
         }
+    }
+
+    /// Give a section a label. Labels are trimmed, and one already used in
+    /// the book (in any case) is reused as written there, so "Flashback"
+    /// and "flashback" stay one label. Returns true if the section changed.
+    pub fn add_label(&mut self, id: NodeId, label: &str) -> bool {
+        let Some(label) = canonical_label(&self.labels(), label) else { return false };
+        self.find_mut(id).is_some_and(|n| n.add_label(label))
+    }
+
+    /// Returns true if the section had the label.
+    pub fn remove_label(&mut self, id: NodeId, label: &str) -> bool {
+        self.find_mut(id).is_some_and(|n| n.remove_label(label))
+    }
+
+    /// Every label used in the book, alphabetically, with how many sections
+    /// have it.
+    pub fn labels(&self) -> Vec<(String, usize)> {
+        fn walk(nodes: &[Node], out: &mut BTreeMap<String, (String, usize)>) {
+            for n in nodes {
+                for l in &n.labels {
+                    out.entry(l.to_lowercase()).or_insert_with(|| (l.clone(), 0)).1 += 1;
+                }
+                walk(&n.children, out);
+            }
+        }
+        let mut out = BTreeMap::new();
+        walk(&self.roots, &mut out);
+        out.into_values().collect()
     }
 
     /// Returns true if the point of view changed.
@@ -1516,6 +1584,26 @@ mod tests {
         assert!(b.characters.is_empty());
         assert_eq!(b.find(s).unwrap().pov, None);
         assert_eq!(b.pov_name(Some(sancho)), None);
+    }
+
+    #[test]
+    fn labels_are_shared_across_sections_whatever_their_case() {
+        let mut b = Book::default();
+        let a = b.add_child(None, "One").unwrap();
+        let c = b.add_child(None, "Two").unwrap();
+        assert!(!serde_json::to_string(&b).unwrap().contains("labels"));
+        assert!(b.add_label(a, "  Flashback "));
+        assert!(!b.add_label(a, "flashback"));
+        assert!(b.add_label(c, "FLASHBACK"));
+        assert!(b.add_label(c, "battle"));
+        assert!(!b.add_label(c, "   "));
+        assert_eq!(b.find(c).unwrap().labels, vec!["Flashback".to_string(), "battle".to_string()]);
+        assert_eq!(b.labels(), vec![("battle".to_string(), 1), ("Flashback".to_string(), 2)]);
+        let (back, _) = parse_book(&serde_json::to_string(&b).unwrap()).unwrap();
+        assert!(back.find(a).unwrap().has_label("FLASHBACK"));
+        assert!(b.remove_label(a, "FLASHBACK"));
+        assert!(!b.remove_label(a, "flashback"));
+        assert_eq!(b.labels(), vec![("battle".to_string(), 1), ("Flashback".to_string(), 1)]);
     }
 
     #[test]
